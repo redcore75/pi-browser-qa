@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createExtension } from '../extensions/index.ts'
 import { Store } from '../extensions/core.ts'
+import { MARK_ID, markTab, unmarkTab } from '../extensions/tab-mark.ts'
 delete process.env.BROWSER_QA_LANG
 const names = [
   'browser_new_tab',
@@ -371,7 +372,13 @@ test('open connects the harness once when it is not connected yet', async () => 
     await f.command('bqa-start')
     f.disconnect()
     await f.tool('browser_qa_page', { op: 'open' })
-    assert.deepEqual(f.calls, ['browser_new_tab', 'browser_setup', 'browser_new_tab', 'browser_current_tab'])
+    assert.deepEqual(f.calls, [
+      'browser_new_tab',
+      'browser_setup',
+      'browser_new_tab',
+      'browser_current_tab',
+      'browser_execute_js',
+    ])
     assert.equal(f.store.load()?.targetId, 'test-tab')
   } finally {
     f.cleanup()
@@ -495,6 +502,84 @@ test('dialogs and notices follow the chosen language; model instructions stay En
     assert.match(f.prompts[0], /in Korean/)
   } finally {
     delete process.env.BROWSER_QA_LANG
+    f.cleanup()
+  }
+})
+
+/** browser_execute_js 로 넘어간 식을 차례로 모은다. */
+function scripts(f: ReturnType<typeof fixture>) {
+  const seen: string[] = []
+  const orig = f.ctx.executeTool
+  f.ctx.executeTool = async (n: string, a: any) => {
+    if (n === 'browser_execute_js') seen.push(a.expression)
+    return orig(n, a)
+  }
+  return seen
+}
+test('the controlled tab is marked on every page operation and unmarked when the model ends the run', async () => {
+  const f = fixture()
+  try {
+    const seen = scripts(f)
+    await f.command('bqa-setup', 'https://game.test/')
+    await f.command('bqa-start')
+    await f.tool('browser_qa_page', { op: 'open' })
+    await f.tool('browser_qa_page', { op: 'observe' })
+    assert.deepEqual(seen, [markTab, markTab])
+    await f.tool('browser_qa_record', { op: 'note', note: 'x' })
+    assert.equal(seen.length, 2)
+    await f.tool('browser_qa_record', { op: 'pause', note: 'x' })
+    assert.deepEqual(seen, [markTab, markTab, unmarkTab])
+    assert.equal(f.store.load()?.status, 'paused')
+  } finally {
+    f.cleanup()
+  }
+})
+test('recording the last pending item unmarks the tab', async () => {
+  const { f } = await running()
+  try {
+    const seen = scripts(f)
+    const ids = f.store.load()!.cases.map((c) => c.id)
+    for (const id of ids) {
+      assert.deepEqual(seen, [])
+      await f.tool('browser_qa_record', { op: 'case', id, result: 'skipped', evidence: 'x' })
+    }
+    assert.deepEqual(seen, [unmarkTab])
+  } finally {
+    f.cleanup()
+  }
+})
+test('a tab outside the approved origin is neither marked nor unmarked', async () => {
+  const { f } = await running()
+  try {
+    const seen = scripts(f)
+    f.setUrl('https://external.test/')
+    await f.tool('browser_qa_record', { op: 'pause', note: 'x' })
+    await f.command('bqa-resume')
+    await f.tool('browser_qa_page', { op: 'observe' })
+    assert.deepEqual(seen, [])
+  } finally {
+    f.cleanup()
+  }
+})
+test('a failed mark does not fail the operation, and its CSP error is not reported as a site error', async () => {
+  const { f } = await running()
+  try {
+    const orig = f.ctx.executeTool
+    f.ctx.executeTool = async (n: string, a: any) => {
+      if (n === 'browser_execute_js') return { isError: true, result: { content: [{ type: 'text', text: 'timeout' }] } }
+      const r = await orig(n, a)
+      if (n === 'browser_console')
+        r.result.details = {
+          records: [{ level: 'error', text: `Refused to load the image 'data:image/svg+xml;id=${MARK_ID},x'` }],
+        }
+      return r
+    }
+    const out = f.text(await f.tool('browser_qa_page', { op: 'click', ref: 'e1' }))
+    assert.match(out, /^Clicked/)
+    assert.match(out, /console errors: 0/)
+    assert.equal(f.store.load()?.failures, 0)
+    assert.ok(!f.store.load()!.signals.some((x) => x.kind === 'console'))
+  } finally {
     f.cleanup()
   }
 })

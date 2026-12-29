@@ -218,6 +218,7 @@ Go to https://www.google.com/, search for "Seoul weather", and test that results
 - Check the connection with `/browser-status`. If it does not connect automatically, run `/browser-setup` yourself. To keep Chrome in front while it is being operated, use `/browser-background off` (the setting is remembered).
 - If the daemon is connected to a different Chrome, stop only the harness daemon and reconnect. Do not quit Chrome entirely.
 - QA opens its own tab and does not operate other tabs.
+- The tab being controlled shows an orange QA icon and `[QA]` before its title. After a page change the mark returns at the next operation. When QA ends it is removed right away or, if you stopped it yourself or it hit a limit or error, 5 minutes after the last operation. Reloading the tab also removes it.
 - If a login screen or authentication on another origin appears, pause, sign in yourself in that tab with a test account, then run `/bqa-resume`.
 
 ## 4. Settings file

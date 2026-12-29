@@ -13,6 +13,7 @@
 | `extensions/core.ts` | 설정 검증, 테스트 계획, 예산, 체크포인트 저장, 보고서. Pi 에 의존하지 않는다 |
 | `extensions/index.ts` | Pi 명령 `/bqa-*`, 이벤트 처리, 모델용 도구 3개 |
 | `extensions/chrome.ts` | 테스트 전용 Chrome 찾기 · 자동 실행. Pi 에 의존하지 않는다 |
+| `extensions/tab-mark.ts` | 제어 중인 탭의 아이콘 · 제목 표시. Pi 에 의존하지 않는다 |
 | `extensions/lang.ts` | 출력 언어 선택 |
 | `skills/browser-qa/SKILL.md` | 모델이 따르는 QA 진행 규칙 |
 
@@ -31,7 +32,7 @@
 | 메시지 customType | `browser-qa-<용도>` | `browser-qa-checkpoint` · `browser-qa-recovery` |
 | 실행 기록 · 기본 설정 | 이름공간 그대로 | `.browser-qa/` · `browser-qa.json` |
 | 예제 설정 | `<대상>.json` | `generic` · `google-search` |
-| 테스트 | `<원본 파일>.test.ts` | `core.test.ts` · `index.test.ts` · `chrome.test.ts` |
+| 테스트 | `<원본 파일>.test.ts` | `core.test.ts` · `index.test.ts` · `chrome.test.ts` · `tab-mark.test.ts` |
 
 하네스는 `/browser-<동사>` 명령과 `browser_<동작>` 도구를 쓴다. Pi 1.12.0 · pi-browser-harness 0.19.2 에는 `bqa` · `browser-qa` · `browser_qa` 로 시작하는 이름이 없어 겹치지 않는다. 새 이름을 더할 때도 이 규칙을 따른다.
 
@@ -67,7 +68,10 @@ QA 를 시작하면 기존 도구 목록을 저장하고 아래 두 개만 모�
 | key | `browser_press_key` | Enter · Escape · Tab · Space · 방향키 · 영숫자 한 글자 |
 
 - type 은 포커스한 칸을 고정된 읽기 전용 식으로 판별한다. `type=password`, autocomplete 의 password · one-time-code · cc-, name · id 의 passw · pwd · otp · cvc · cvv · cardnum 이면 입력하지 않는다. 이 판별은 휴리스틱이라 이름이 다른 인증 칸은 놓칠 수 있다.
-- `browser_execute_js` 는 이 판별 식에만 쓴다. 모델이 식을 넘길 길은 없다.
+- `browser_execute_js` 는 이 판별 식과 아래의 고정된 탭 표시 식에만 쓴다. 모델이 식을 넘길 길은 없다.
+- 탭과 origin 을 확인할 때마다 제어 중인 탭에 QA 아이콘과 제목 앞 `[QA]` 를 붙인다. 페이지의 아이콘 링크와 제목만 바꾸며, 표시에 실패해도 조작은 실패로 세지 않는다.
+- 모델이 일시 중지 · 종료하거나 마지막 남은 항목을 기록하면 표시를 지운다. 명령과 이벤트에서는 도구를 부를 수 없으므로, 그 밖의 종료(사용자 중지 · 종료, 제한 도달, 오류)에서는 마지막 조작 5분 뒤 페이지가 스스로 지운다.
+- 사이트의 보안 정책이 아이콘을 막으면 제목에만 표시된다. 이때 생기는 콘솔 오류는 진단에서 뺀다.
 - 입력한 문자열은 `state.json` · `events.jsonl` 에 쓰지 않는다. 이벤트에는 op 와 ref 만 남는다. 하네스 결과 문구에 입력값이 다시 나오므로 Pi 세션 기록에는 남는다.
 
 ### 2.1 기록 규칙

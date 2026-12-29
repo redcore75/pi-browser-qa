@@ -13,6 +13,7 @@ English | [한국어](01_architecture.ko.md)
 | `extensions/core.ts` | Settings validation, test plan, budget, checkpoint storage, reports. Does not depend on Pi |
 | `extensions/index.ts` | The `/bqa-*` Pi commands, event handling, and three tools for the model |
 | `extensions/chrome.ts` | Finds and launches the dedicated test Chrome. Does not depend on Pi |
+| `extensions/tab-mark.ts` | The icon and title mark on the controlled tab. Does not depend on Pi |
 | `extensions/lang.ts` | Picks the output language |
 | `skills/browser-qa/SKILL.md` | QA rules the model follows |
 
@@ -31,7 +32,7 @@ Every identifier starts with the namespace `browser-qa`, and separators follow t
 | Message customType | `browser-qa-<purpose>` | `browser-qa-checkpoint`, `browser-qa-recovery` |
 | Run records and default settings | The namespace itself | `.browser-qa/`, `browser-qa.json` |
 | Example settings | `<target>.json` | `generic`, `google-search` |
-| Tests | `<source file>.test.ts` | `core.test.ts`, `index.test.ts`, `chrome.test.ts` |
+| Tests | `<source file>.test.ts` | `core.test.ts`, `index.test.ts`, `chrome.test.ts`, `tab-mark.test.ts` |
 
 The harness uses `/browser-<verb>` commands and `browser_<action>` tools. Pi 1.12.0 and pi-browser-harness 0.19.2 have no names starting with `bqa`, `browser-qa`, or `browser_qa`, so nothing collides. Follow these rules when adding a name.
 
@@ -67,7 +68,10 @@ When QA starts, the current tool list is saved and the model sees only the two t
 | key | `browser_press_key` | Enter, Escape, Tab, Space, arrow keys, or one alphanumeric character |
 
 - type checks the focused field with a fixed, read-only expression. It refuses to type if the field has `type=password`, an autocomplete value containing password, one-time-code, or cc-, or a name or id containing passw, pwd, otp, cvc, cvv, or cardnum. This is a heuristic and can miss credential fields with other names.
-- `browser_execute_js` is used only for that expression. The model has no way to pass its own.
+- `browser_execute_js` is used only for that expression and the fixed tab-mark expressions below. The model has no way to pass its own.
+- After each tab and origin check, the controlled tab gets a QA icon and a `[QA]` title prefix. The mark changes only the icon links and the title in the page, and a failure to mark does not fail the operation.
+- The mark is removed when the model pauses, finishes, or records the last pending item. Tools cannot be called from commands or events, so in other endings (user pause or stop, limits, errors) the page removes the mark by itself 5 minutes after the last operation.
+- If the site's security policy blocks the icon, only the title is marked. The console error this causes is left out of diagnostics.
 - Typed text is not written to `state.json` or `events.jsonl`; events keep only the op and ref. The harness repeats the typed value in its result text, so it does remain in the Pi session history.
 
 ### 2.1 Recording rules
