@@ -346,21 +346,62 @@ test('a pause while Chrome is starting cancels the start', async () => {
     f.cleanup()
   }
 })
-test('resume with a saved tab does not launch a new Chrome', async () => {
-  const f = fixture()
+/** 저장된 탭으로 전환할 때 하네스가 이 오류를 낸다. */
+function failSwitch(f: ReturnType<typeof fixture>, message: string) {
+  const orig = f.ctx.executeTool
+  f.ctx.executeTool = async (n: string, a: any) => {
+    if (n !== 'browser_switch_tab') return orig(n, a)
+    f.calls.push(n)
+    return { isError: true, result: { content: [{ type: 'text', text: message }] } }
+  }
+}
+test('resume opens a new tab in the same run when the saved tab is gone', async () => {
+  for (const message of [
+    'Tab test-tab is not owned by this harness session (namespace: pi-x).',
+    'Target.attachToTarget: No target with given id found',
+  ]) {
+    const { f, obs } = await running()
+    try {
+      await f.tool('browser_qa_record', { op: 'case', id: 'Q1', result: 'pass', evidence: obs })
+      await f.command('bqa-pause')
+      const id = f.store.load()!.id
+      let launched = 0
+      f.setChrome(async () => {
+        launched++
+        return 'launched'
+      })
+      failSwitch(f, message)
+      f.calls.length = 0
+      await f.command('bqa-resume')
+      assert.equal(launched, 1)
+      const out = f.text(await f.tool('browser_qa_page', { op: 'open' }))
+      assert.match(out, /tab was gone.*log in again/)
+      assert.ok(f.calls.includes('browser_new_tab'))
+      const s = f.store.load()!
+      assert.deepEqual([s.id, s.status, s.failures, s.cases[0].result], [id, 'running', 0, 'pass'])
+    } finally {
+      f.cleanup()
+    }
+  }
+})
+test('a temporary switch failure does not replace the tab and its login', async () => {
+  const { f } = await running()
   try {
-    let launches = 0
-    f.setChrome(async () => {
-      launches++
-      return 'existing'
-    })
-    await f.command('bqa-setup', 'https://game.test/')
-    await f.command('bqa-start')
-    await f.tool('browser_qa_page', { op: 'open' })
-    await f.command('bqa-pause')
-    await f.command('bqa-resume')
-    assert.equal(f.store.load()?.status, 'running')
-    assert.equal(launches, 1)
+    failSwitch(f, 'CDP request timed out')
+    f.calls.length = 0
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'open' })), /QA error.*timed out/)
+    assert.ok(!f.calls.includes('browser_new_tab'))
+    assert.equal(f.store.load()?.targetId, 'test-tab')
+  } finally {
+    f.cleanup()
+  }
+})
+test('the rules let the model fill the test ID but not the password', async () => {
+  const { f } = await running()
+  try {
+    assert.match(f.prompts[0], /type the test ID or email/)
+    assert.match(f.prompts[0], /Never type a password/)
+    assert.doesNotMatch(f.prompts[0], /enter logins/)
   } finally {
     f.cleanup()
   }
@@ -529,6 +570,7 @@ test('the controlled tab is marked on every page operation and unmarked when the
     assert.equal(seen.length, 2)
     await f.tool('browser_qa_record', { op: 'finish', note: 'x' })
     assert.deepEqual(seen, [markTab, markTab, unmarkTab])
+    assert.equal(f.store.load()?.status, 'paused')
   } finally {
     f.cleanup()
   }
@@ -630,6 +672,8 @@ test('a new request on a site with a paused run is sent to resume unless it rest
     const before = f.store.load()!.id
     const r = await f.tool('browser_qa_start', ask)
     assert.match(f.text(r), /browser_qa_resume/)
+    assert.match(f.text(r), /날씨 검색/)
+    assert.match(f.text(r), /goals in this call were not saved/)
     assert.equal(r.terminate, undefined)
     assert.equal(asked.length, 1)
     await f.tool('browser_qa_start', { ...ask, restart: true })

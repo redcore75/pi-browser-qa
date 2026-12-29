@@ -68,6 +68,7 @@ When QA starts, the current tool list is saved and the model sees only the two t
 | key | `browser_press_key` | Enter, Escape, Tab, Space, arrow keys, or one alphanumeric character |
 
 - type checks the focused field with a fixed, read-only expression. It refuses to type if the field has `type=password`, an autocomplete value containing password, one-time-code, or cc-, or a name or id containing passw, pwd, otp, cvc, cvv, or cardnum. This is a heuristic and can miss credential fields with other names.
+- For a login, the model's instructions are to type the test ID or email the user gave, then pause for the password.
 - `browser_execute_js` is used only for that expression and the fixed tab-mark expressions below. The model has no way to pass its own.
 - After each tab and origin check, the controlled tab gets a QA icon and a `[QA]` title prefix. The mark changes only the icon links and the title in the page, and a failure to mark does not fail the operation.
 - The mark is removed when the model finishes or records the last pending item. A pause by the model keeps it, so that the user can find the tab to log in to. Tools cannot be called from commands or events, so after a pause or any other ending (user stop, limits, errors) the page removes the mark by itself 5 minutes after the last operation.
@@ -102,15 +103,15 @@ Outside a QA run, the model can see `browser_qa_start`. When the user gives an a
 - QA starts only after the user approves a dialog showing the address and goals. Where no dialog can be shown, the request is refused. This is what stops a misread address or a call prompted by text on a page.
 - On approval, the settings are held in memory and the response ends. Saving the settings and starting happen on `agent_settled`; from there it works like `/bqa-start`. Tool calls in between are blocked. If the user aborts, the request is dropped.
 - If goals are given, only those are tested; otherwise the five basic items are. `/bqa-setup` still adds goals to the basic items.
-- When the user says to continue, or that a login is done, the model calls `browser_qa_resume`. The paused run goes on in its saved tab with its results and limits. There is no second dialog, because the address and goals were already approved.
-- If a paused run on the same origin can still continue, `browser_qa_start` does not start; it points the model to `browser_qa_resume`. A new run needs `restart: true`. This is because a new run opens a new tab, and a site that keeps its login per tab would ask for it again.
+- When the user says to continue, or that a login is done, the model calls `browser_qa_resume`. The paused run goes on in its saved tab with its results and limits. There is no second dialog, because the address and goals were already approved. If the harness reports that the tab is gone or belongs to another session, a new tab is opened in the same run; results are kept, but the site may ask for a login again. Other errors do not replace the tab.
+- If a paused run on the same origin can still continue, `browser_qa_start` does not start; it points the model to `browser_qa_resume` and lists the remaining goals, so that a request for a different test is not taken as a resume. A new run needs `restart: true`. This is because a new run opens a new tab, and a site that keeps its login per tab would ask for it again.
 - Whether the model picks these tools depends on the model. If it does not, use the commands.
 
 ### 2.4 Automatic Chrome launch
 
 - After the user confirms, starting QA checks `/json/version` on `127.0.0.1:9222` (and on `BU_CDP_PORTS`). If something answers, that Chrome is used. If not, Chrome is launched with the `~/.chrome-pi-test` profile and given up to 15 seconds. On failure the run stays ready.
 - Run time is counted from when Chrome is ready. The launched Chrome is detached from Pi and is not closed when QA ends.
-- If `BU_CDP_WS` is set, nothing is checked or launched. `/bqa-resume` with a saved tab does not launch Chrome either, because a new Chrome would not have that tab.
+- If `BU_CDP_WS` is set, nothing is checked or launched. Resuming launches Chrome in the same way if none is running.
 - If the harness returns `not_connected` on the first `open`, `browser_setup` is called once and opening the tab is retried. The model does not see this.
 
 ## 3. Run limits

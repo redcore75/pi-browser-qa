@@ -219,7 +219,7 @@ Go to https://www.google.com/, search for "Seoul weather", and test that results
 - If the daemon is connected to a different Chrome, stop only the harness daemon and reconnect. Do not quit Chrome entirely.
 - QA opens its own tab and does not operate other tabs.
 - The tab being controlled shows an orange QA icon and `[QA]` before its title. After a page change the mark returns at the next operation. When QA ends it is removed right away or, if QA was paused, you stopped it yourself, or it hit a limit or error, 5 minutes after the last operation. Reloading the tab also removes it.
-- If a login screen or authentication on another origin appears, QA pauses. Sign in yourself with a test account in the tab marked `[QA]`, then reply that you are done or run `/bqa-resume`. QA continues in the same tab. It never types passwords, even if you give them in the request.
+- If a login screen or authentication on another origin appears, QA types the test ID or email if you gave one, then pauses. Enter the password yourself in the tab marked `[QA]` and sign in, then reply that you are done or run `/bqa-resume`. QA continues in the same tab. It never types passwords, even if you give them in the request.
 
 ## 4. Settings file
 
@@ -262,7 +262,7 @@ Commands may not get through while the agent is working, so press Escape first. 
 
 ## 6. Recovery
 
-**Resuming** — In the same working directory, open the existing Pi session with `/resume` or `pi -c`, then run `/bqa-resume`. The saved tab may not be recoverable if Chrome was closed, the tab is gone, or this is a new Pi session. In that case, create a new run. Existing reports are kept.
+**Resuming** — In the same working directory, open the existing Pi session with `/resume` or `pi -c`, then run `/bqa-resume`. If Chrome was closed, the tab is gone, or this is a new Pi session, QA continues in a new tab with the earlier results, and you may have to log in again.
 
 **Leftover lock** — If a lock remains after an abnormal exit, delete it only after confirming that its PID no longer exists and no other QA is running.
 
