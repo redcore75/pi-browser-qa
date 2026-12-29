@@ -1,32 +1,33 @@
 import { execFile, spawn } from 'node:child_process'
-import { access, constants, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer, type AddressInfo } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { promisify } from 'node:util'
-import { browsers, launchDetached, profileUrl, quietProfile } from './chrome.ts'
+import {
+  browsers,
+  CHROME_DIR,
+  launcher,
+  launchTest,
+  profileUrl,
+  readPortFile,
+  writePortFile,
+  type Launcher,
+} from './chrome.ts'
 import { t } from './lang.ts'
 
-const PORT_FILE = 'DevToolsActivePort'
-const WAIT_MS = 30000
 const POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
 
-export interface WslDeps {
+export interface WslDeps extends Launcher {
   /** 중계 포트를 적어 둘 WSL 쪽 테스트용 디렉터리. 하네스 데몬이 이곳을 본다. */
   dir: string
   /** Windows 사용자의 홈과 설치 경로 환경 변수 */
   windows: () => Promise<{ home: string; env: Record<string, string | undefined> }>
   toLinux: (path: string) => Promise<string>
-  isExecutable: (path: string) => Promise<boolean>
-  quiet: (dir: string) => Promise<void>
   /** Windows 의 포트로 이어지는 WSL 의 포트 */
   relay: (port: number) => Promise<number>
   /** 적어 둔 주소에서 그 Chrome 이 답하는지 */
   answers: (dir: string) => Promise<boolean>
-  launch: (exe: string, args: string[]) => Promise<void>
-  sleep: (ms: number) => Promise<void>
-  now: () => number
 }
 
 interface Pipe {
@@ -114,20 +115,12 @@ async function windows() {
 }
 let relay: ReturnType<typeof createRelay> | null = null
 const system = (): WslDeps => ({
-  dir: join(homedir(), '.chrome-pi-test'),
+  dir: join(homedir(), CHROME_DIR),
   windows,
   toLinux: async (path) => (await run('wslpath', ['-u', path])).stdout.trim(),
-  isExecutable: (path) =>
-    access(path, constants.X_OK).then(
-      () => true,
-      () => false,
-    ),
-  quiet: quietProfile,
   relay: (port) => (relay ??= createRelay(viaPowerShell)).to(port),
   answers: async (dir) => !!(await profileUrl(dir)),
-  launch: launchDetached,
-  sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
-  now: Date.now,
+  ...launcher,
 })
 
 /** WSL 에서 Windows 의 Chrome 을 테스트용으로 쓴다. 떠 있지 않으면 Windows 의 테스트용 프로필로 띄운다. */
@@ -141,61 +134,32 @@ export async function wslChrome(over: Partial<WslDeps> = {}): Promise<'existing'
       ),
     )
   })
-  const all = await Promise.all(
-    browsers('win32', win.env, win.home).map(async (b) => ({ ...b, path: await d.toLinux(b.exe) })),
-  )
-  const dirs = await Promise.all([...new Set(all.map((b) => b.dir))].map((dir) => d.toLinux(dir)))
+  const list = browsers('win32', win.env, win.home)
+  const dirs = await Promise.all([...new Set(list.map((b) => b.dir))].map((dir) => d.toLinux(dir)))
   const attach = async () => {
     for (const dir of dirs) {
-      const raw = await readFile(join(dir, PORT_FILE), 'utf8').catch(() => '')
-      const [port, path] = raw.split('\n').map((s) => s.trim())
-      if (!path || !(Number(port) > 0 && Number(port) < 65536)) continue
-      const local = await d.relay(Number(port))
-      await mkdir(d.dir, { recursive: true, mode: 0o700 })
-      await writeFile(join(d.dir, PORT_FILE), local + '\n' + path, { mode: 0o600 })
+      const file = await readPortFile(dir)
+      if (!file) continue
+      await writePortFile(d.dir, await d.relay(file.port), file.path)
       if (await d.answers(d.dir)) return true
     }
     return false
   }
   if (await attach()) return 'existing'
 
-  let found: (typeof all)[number] | undefined
-  for (const b of all)
-    if (await d.isExecutable(b.path)) {
-      found = b
-      break
-    }
-  if (!found)
-    throw Error(
-      t(
-        'No Chrome, Edge, or Chromium was found on Windows. Install one on Windows, then start again.',
-        'Windows 에서 Chrome · Edge · Chromium 을 찾지 못했습니다. Windows 에 설치한 뒤 다시 시작하세요.',
-      ),
-    )
-  await d
-    .toLinux(found.dir)
-    .then(d.quiet)
-    .catch(() => {})
-  try {
-    await d.launch(found.path, [
-      '--remote-debugging-address=127.0.0.1',
-      '--remote-debugging-port=0',
-      '--user-data-dir=' + found.dir,
-      '--no-first-run',
-      'about:blank',
-    ])
-  } catch (e) {
-    throw Error(t('Could not launch Chrome on Windows: ', 'Windows 의 Chrome 실행 실패: ') + (e as Error).message)
-  }
-  const until = d.now() + WAIT_MS
-  while (d.now() < until) {
-    await d.sleep(300)
-    if (await attach()) return 'launched'
-  }
-  throw Error(
-    t(
+  // 실행 파일은 WSL 의 경로로 부르고, 데이터 디렉터리는 Windows 의 Chrome 이 읽을 경로로 준다.
+  const reachable = await Promise.all(list.map(async (b) => ({ ...b, exe: await d.toLinux(b.exe) })))
+  const quiet = async (dir: string) => d.quiet(await d.toLinux(dir))
+  await launchTest(reachable, { ...d, quiet }, attach, {
+    missing: t(
+      'No Chrome, Edge, or Chromium was found on Windows. Install one on Windows, then start again.',
+      'Windows 에서 Chrome · Edge · Chromium 을 찾지 못했습니다. Windows 에 설치한 뒤 다시 시작하세요.',
+    ),
+    failed: t('Could not launch Chrome on Windows: ', 'Windows 의 Chrome 실행 실패: '),
+    silent: t(
       'Chrome was launched on Windows but its debugging port does not respond. If a test Chrome window is already open, close it and start again.',
       'Windows 에서 Chrome을 띄웠지만 디버깅 포트가 응답하지 않습니다. 테스트용 Chrome 창이 이미 있으면 닫고 다시 시작하세요.',
     ),
-  )
+  })
+  return 'launched'
 }

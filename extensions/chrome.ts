@@ -5,7 +5,16 @@ import { join, posix, win32 } from 'node:path'
 import { t } from './lang.ts'
 
 type Env = Record<string, string | undefined>
-export interface ChromeDeps {
+/** 브라우저를 띄우는 데 필요한 것. WSL 에서도 같이 쓴다. */
+export interface Launcher {
+  isExecutable: (path: string) => Promise<boolean>
+  /** 띄우기 전에 프로필을 준비한다. 인자는 브라우저 데이터 디렉터리다. */
+  quiet: (dir: string) => Promise<void>
+  launch: (exe: string, args: string[]) => Promise<void>
+  sleep: (ms: number) => Promise<void>
+  now: () => number
+}
+export interface ChromeDeps extends Launcher {
   platform: string
   env: Env
   home: string
@@ -14,14 +23,10 @@ export interface ChromeDeps {
   testChrome: () => Promise<boolean>
   /** WSL 에서 Windows 의 Chrome 을 찾거나 띄운다. */
   wsl: () => Promise<'existing' | 'launched'>
-  isExecutable: (path: string) => Promise<boolean>
-  /** 띄우기 전에 프로필을 준비한다. 인자는 Chrome 데이터 디렉터리다. */
-  quiet: (dir: string) => Promise<void>
-  launch: (exe: string, args: string[]) => Promise<void>
-  sleep: (ms: number) => Promise<void>
-  now: () => number
 }
 const WAIT_MS = 30000
+const PORT_FILE = 'DevToolsActivePort'
+export const CHROME_DIR = '.chrome-pi-test'
 
 export interface Browser {
   exe: string
@@ -31,9 +36,7 @@ export interface Browser {
 /** 띄울 수 있는 브라우저. Chrome 이 먼저이고 Edge, Chromium 순이다. */
 export function browsers(platform: string, env: Env, home: string): Browser[] {
   const path = platform === 'win32' ? win32 : posix
-  const [chrome, edge, chromium] = ['.chrome-pi-test', '.edge-pi-test', '.chromium-pi-test'].map((n) =>
-    path.join(home, n),
-  )
+  const [chrome, edge, chromium] = [CHROME_DIR, '.edge-pi-test', '.chromium-pi-test'].map((n) => path.join(home, n))
   const all = (dir: string, exes: string[]) => exes.map((exe) => ({ exe, dir }))
   if (platform === 'darwin') {
     const app = (name: string) =>
@@ -88,17 +91,23 @@ const wsUrlAt = async (port: number, timeoutMs = 1500): Promise<string | undefin
     return undefined
   }
 }
-/**
- * 빈 포트로 띄운 Chrome 은 고른 포트와 주소를 데이터 디렉터리의 DevToolsActivePort 에 적는다.
- * 파일은 Chrome 이 끝나도 남으므로, 그 포트에서 답하는 것이 파일을 쓴 Chrome 인지 확인한다.
- */
-export async function profileUrl(dir: string): Promise<string | undefined> {
-  const raw = await readFile(join(dir, 'DevToolsActivePort'), 'utf8').catch(() => '')
+/** 빈 포트로 띄운 Chrome 은 고른 포트와 주소를 데이터 디렉터리의 DevToolsActivePort 에 적는다. */
+export async function readPortFile(dir: string): Promise<{ port: number; path: string } | undefined> {
+  const raw = await readFile(join(dir, PORT_FILE), 'utf8').catch(() => '')
   const [port, path] = raw.split('\n').map((s) => s.trim())
-  if (!path || !(Number(port) > 0 && Number(port) < 65536)) return undefined
+  return path && Number(port) > 0 && Number(port) < 65536 ? { port: Number(port), path } : undefined
+}
+export async function writePortFile(dir: string, port: number, path: string): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  await writeFile(join(dir, PORT_FILE), port + '\n' + path, { mode: 0o600 })
+}
+/** 파일은 Chrome 이 끝나도 남으므로, 그 포트에서 답하는 것이 파일을 쓴 Chrome 인지 확인한다. */
+export async function profileUrl(dir: string): Promise<string | undefined> {
+  const file = await readPortFile(dir)
+  if (!file) return undefined
   // WSL 의 중계는 Windows 프로그램을 띄우느라 첫 응답이 늦을 수 있다.
-  const url = await wsUrlAt(Number(port), 5000)
-  return url?.endsWith(path) ? url : undefined
+  const url = await wsUrlAt(file.port, 5000)
+  return url?.endsWith(file.path) ? url : undefined
 }
 const testDirs = () => [...new Set(browsers(process.platform, process.env, homedir()).map((b) => b.dir))]
 async function runningTest(): Promise<{ dir: string; url: string } | undefined> {
@@ -142,14 +151,63 @@ export async function quietProfile(dir: string): Promise<void> {
   await rename(file + '.browser-qa', file)
 }
 
-/** Pi 가 끝나도 Chrome 은 남도록 분리해서 띄운다. */
-export const launchDetached = (exe: string, args: string[]): Promise<void> =>
-  new Promise((done, fail) => {
-    const child = spawn(exe, args, { detached: true, stdio: 'ignore' })
-    child.once('spawn', () => done())
-    child.on('error', fail)
-    child.unref()
-  })
+export const launcher: Launcher = {
+  isExecutable: (path) =>
+    access(path, constants.X_OK).then(
+      () => true,
+      () => false,
+    ),
+  quiet: quietProfile,
+  // Pi 가 끝나도 Chrome 은 남도록 분리해서 띄운다.
+  launch: (exe, args) =>
+    new Promise((done, fail) => {
+      const child = spawn(exe, args, { detached: true, stdio: 'ignore' })
+      child.once('spawn', () => done())
+      child.on('error', fail)
+      child.unref()
+    }),
+  sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+  now: Date.now,
+}
+
+/**
+ * 설치된 첫 브라우저를 테스트용 프로필로 띄우고 디버깅 포트가 응답할 때까지 기다린다.
+ * 모든 운영체제가 이 함수를 쓴다. 정해진 포트를 쓰면 다른 프로그램과 부딪히거나 엉뚱한 Chrome 에
+ * 연결될 수 있어, 포트는 브라우저가 고르게 한다.
+ */
+export async function launchTest(
+  list: Browser[],
+  d: Launcher,
+  ready: () => Promise<boolean>,
+  say: { missing: string; failed: string; silent: string },
+): Promise<void> {
+  let found: Browser | undefined
+  for (const b of list)
+    if (await d.isExecutable(b.exe)) {
+      found = b
+      break
+    }
+  if (!found) throw Error(say.missing)
+  // 창을 끄지 못해도 QA 는 할 수 있다.
+  await d.quiet(found.dir).catch(() => {})
+  try {
+    await d.launch(found.exe, [
+      '--remote-debugging-address=127.0.0.1',
+      '--remote-debugging-port=0',
+      '--user-data-dir=' + found.dir,
+      '--no-first-run',
+      'about:blank',
+    ])
+  } catch (e) {
+    throw Error(say.failed + (e as Error).message)
+  }
+  const until = d.now() + WAIT_MS
+  while (d.now() < until) {
+    await d.sleep(300)
+    if (await ready()) return
+  }
+  throw Error(say.silent)
+}
 
 const system = (): ChromeDeps => ({
   platform: process.platform,
@@ -159,21 +217,11 @@ const system = (): ChromeDeps => ({
   testChrome: async () => !!(await runningTest()),
   // wsl.ts 가 이 파일을 쓰므로 필요할 때 읽는다.
   wsl: async () => (await import('./wsl.ts')).wslChrome(),
-  isExecutable: (path) =>
-    access(path, constants.X_OK).then(
-      () => true,
-      () => false,
-    ),
-  quiet: quietProfile,
-  launch: launchDetached,
-  sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
-  now: Date.now,
+  ...launcher,
 })
 
 /**
- * 연결할 Chrome 이 없을 때만 테스트 전용 프로필로 띄우고, 디버깅 포트가 응답할 때까지 기다린다.
- * 모든 운영체제에서 Chrome 이 빈 포트를 고르고, 그 Chrome 이 적은 주소로만 연결한다.
- * 정해진 포트를 쓰면 다른 프로그램과 부딪히거나 엉뚱한 Chrome 에 연결될 수 있다.
+ * 연결할 Chrome 이 없을 때만 테스트 전용 프로필로 띄우고, 그 Chrome 이 적은 주소로만 연결한다.
  */
 export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing' | 'launched'> {
   // 사용자가 연결 대상을 직접 지정했으면 하네스에 맡긴다.
@@ -190,41 +238,16 @@ export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing'
         '화면(DISPLAY)이 없어 Chrome을 띄울 수 없습니다. 운영 런북 §2의 Chrome 연결을 확인하세요.',
       ),
     )
-  let found: Browser | undefined
-  for (const b of browsers(d.platform, d.env, d.home))
-    if (await d.isExecutable(b.exe)) {
-      found = b
-      break
-    }
-  if (!found)
-    throw Error(
-      t(
-        'No Chrome, Edge, or Chromium was found. Install one, or launch it yourself as in section 2 of the operation runbook, then start again.',
-        'Chrome · Edge · Chromium 을 찾지 못했습니다. 설치하거나 운영 런북 §2대로 직접 띄운 뒤 다시 시작하세요.',
-      ),
-    )
-  // 창을 끄지 못해도 QA 는 할 수 있다.
-  await d.quiet(found.dir).catch(() => {})
-  try {
-    await d.launch(found.exe, [
-      '--remote-debugging-address=127.0.0.1',
-      '--remote-debugging-port=0',
-      '--user-data-dir=' + found.dir,
-      '--no-first-run',
-      'about:blank',
-    ])
-  } catch (e) {
-    throw Error(t('Could not launch Chrome: ', 'Chrome 실행 실패: ') + (e as Error).message)
-  }
-  const until = d.now() + WAIT_MS
-  while (d.now() < until) {
-    await d.sleep(300)
-    if (await d.testChrome()) return 'launched'
-  }
-  throw Error(
-    t(
+  await launchTest(browsers(d.platform, d.env, d.home), d, d.testChrome, {
+    missing: t(
+      'No Chrome, Edge, or Chromium was found. Install one, or launch it yourself as in section 2 of the operation runbook, then start again.',
+      'Chrome · Edge · Chromium 을 찾지 못했습니다. 설치하거나 운영 런북 §2대로 직접 띄운 뒤 다시 시작하세요.',
+    ),
+    failed: t('Could not launch Chrome: ', 'Chrome 실행 실패: '),
+    silent: t(
       'Chrome was launched but its debugging port does not respond. If a test Chrome window is already open, close it and start again.',
       'Chrome을 띄웠지만 디버깅 포트가 응답하지 않습니다. 테스트용 Chrome 창이 이미 있으면 닫고 다시 시작하세요.',
     ),
-  )
+  })
+  return 'launched'
 }

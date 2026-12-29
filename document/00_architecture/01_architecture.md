@@ -3,7 +3,7 @@
 English | [한국어](01_architecture.ko.md)
 
 - Type · Project
-- Status · Draft · Last updated 2026-12-29
+- Status · Draft · Last updated 2026-12-30
 - Audience · Developers and agents who read or change the extension code
 
 ## 1. Layout
@@ -16,7 +16,7 @@ English | [한국어](01_architecture.ko.md)
 | `extensions/dialogs.ts` | Answers the site's alert, confirm, prompt, and leave-page dialogs on the controlled tab. Does not depend on Pi |
 | `extensions/doctor.ts` | Checks the test environment step by step for `/bqa-doctor`. Does not depend on Pi |
 | `extensions/tabs.ts` | Closes tabs that earlier runs used. Does not depend on Pi |
-| `extensions/wsl.ts` | On WSL, launches Chrome on Windows and relays the connection to it. Does not depend on Pi |
+| `extensions/wsl.ts` | On WSL, launches Chrome on Windows and relays the connection to it. The launch itself is shared with `chrome.ts`. Does not depend on Pi |
 | `extensions/harness.ts` | Starts the harness daemon so that it sees only the test Chrome, and connects without the saved browser profile. Does not depend on Pi |
 | `extensions/tab-mark.ts` | The icon and title mark on the controlled tab. Does not depend on Pi |
 | `extensions/lang.ts` | Picks the output language |

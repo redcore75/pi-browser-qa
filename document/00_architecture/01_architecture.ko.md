@@ -3,7 +3,7 @@
 [English](01_architecture.md) | 한국어
 
 - 구분 · 프로젝트
-- 상태 · 초안 · 최종 갱신 2026-12-29
+- 상태 · 초안 · 최종 갱신 2026-12-30
 - 대상 · 확장 코드를 읽거나 고치는 개발자와 에이전트
 
 ## 1. 구성
@@ -16,7 +16,7 @@
 | `extensions/dialogs.ts` | 제어 중인 탭에서 사이트의 alert · confirm · prompt · 페이지 나가기 창에 답한다. Pi 에 의존하지 않는다 |
 | `extensions/doctor.ts` | `/bqa-doctor` 의 단계별 환경 확인. Pi 에 의존하지 않는다 |
 | `extensions/tabs.ts` | 이전 실행이 쓰던 탭을 닫는다. Pi 에 의존하지 않는다 |
-| `extensions/wsl.ts` | WSL 에서 Windows 의 Chrome 을 띄우고 연결을 중계한다. Pi 에 의존하지 않는다 |
+| `extensions/wsl.ts` | WSL 에서 Windows 의 Chrome 을 띄우고 연결을 중계한다. 띄우는 코드는 `chrome.ts` 와 함께 쓴다. Pi 에 의존하지 않는다 |
 | `extensions/harness.ts` | 하네스 데몬이 테스트용 Chrome 만 보도록 띄우고, 저장된 브라우저 프로필 없이 연결. Pi 에 의존하지 않는다 |
 | `extensions/tab-mark.ts` | 제어 중인 탭의 아이콘 · 제목 표시. Pi 에 의존하지 않는다 |
 | `extensions/lang.ts` | 출력 언어 선택 |
