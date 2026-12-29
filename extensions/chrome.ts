@@ -15,6 +15,8 @@ export interface ChromeDeps {
   isTaken: (port: number) => Promise<boolean>
   /** 빈 포트로 띄워 둔 테스트용 Chrome 이 응답하는지 */
   testChrome: () => Promise<boolean>
+  /** WSL 에서 Windows 의 Chrome 을 찾거나 띄운다. */
+  wsl: () => Promise<'existing' | 'launched'>
   isExecutable: (path: string) => Promise<boolean>
   /** 띄우기 전에 프로필을 준비한다. 인자는 Chrome 데이터 디렉터리다. */
   quiet: (dir: string) => Promise<void>
@@ -78,11 +80,18 @@ const ports = (env: Env) => [
       .filter((p) => Number.isInteger(p) && p > 0 && p < 65536),
   ]),
 ]
-const wsUrlAt = async (port: number): Promise<string | undefined> => {
+export const isWsl = (platform: string = process.platform, env: Env = process.env): boolean =>
+  platform === 'linux' && !!(env.WSL_DISTRO_NAME || env.WSL_INTEROP)
+/** /json/version 의 답에서 쓸 주소. WSL 에서는 Windows 의 브라우저만 쓰고, WSL 안에 떠 있는 것은 쓰지 않는다. */
+export function usableUrl(version: Record<string, unknown>, wsl: boolean): string | undefined {
+  const url = version.webSocketDebuggerUrl
+  if (typeof url !== 'string' || (wsl && !/Windows NT/.test(String(version['User-Agent'])))) return undefined
+  return url
+}
+const wsUrlAt = async (port: number, timeoutMs = 1500): Promise<string | undefined> => {
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500) })
-    const url = ((await r.json()) as { webSocketDebuggerUrl?: unknown }).webSocketDebuggerUrl
-    return r.ok && typeof url === 'string' ? url : undefined
+    const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(timeoutMs) })
+    return r.ok ? usableUrl((await r.json()) as Record<string, unknown>, isWsl()) : undefined
   } catch {
     return undefined
   }
@@ -95,7 +104,8 @@ export async function profileUrl(dir: string): Promise<string | undefined> {
   const raw = await readFile(join(dir, 'DevToolsActivePort'), 'utf8').catch(() => '')
   const [port, path] = raw.split('\n').map((s) => s.trim())
   if (!path || !(Number(port) > 0 && Number(port) < 65536)) return undefined
-  const url = await wsUrlAt(Number(port))
+  // WSL 의 중계는 Windows 프로그램을 띄우느라 첫 응답이 늦을 수 있다.
+  const url = await wsUrlAt(Number(port), 5000)
   return url?.endsWith(path) ? url : undefined
 }
 const testDirs = () => [...new Set(browsers(process.platform, process.env, homedir()).map((b) => b.dir))]
@@ -152,6 +162,15 @@ export const portTaken = (port: number): Promise<boolean> =>
     s.once('error', () => end(false))
   })
 
+/** Pi 가 끝나도 Chrome 은 남도록 분리해서 띄운다. */
+export const launchDetached = (exe: string, args: string[]): Promise<void> =>
+  new Promise((done, fail) => {
+    const child = spawn(exe, args, { detached: true, stdio: 'ignore' })
+    child.once('spawn', () => done())
+    child.on('error', fail)
+    child.unref()
+  })
+
 const system = (): ChromeDeps => ({
   platform: process.platform,
   env: process.env,
@@ -159,20 +178,15 @@ const system = (): ChromeDeps => ({
   isReady: async (port) => !!(await wsUrlAt(port)),
   isTaken: portTaken,
   testChrome: async () => !!(await runningTest()),
+  // wsl.ts 가 이 파일을 쓰므로 필요할 때 읽는다.
+  wsl: async () => (await import('./wsl.ts')).wslChrome(),
   isExecutable: (path) =>
     access(path, constants.X_OK).then(
       () => true,
       () => false,
     ),
   quiet: quietProfile,
-  // Pi 가 끝나도 Chrome 은 남도록 분리해서 띄운다.
-  launch: (exe, args) =>
-    new Promise((done, fail) => {
-      const child = spawn(exe, args, { detached: true, stdio: 'ignore' })
-      child.once('spawn', () => done())
-      child.on('error', fail)
-      child.unref()
-    }),
+  launch: launchDetached,
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   now: Date.now,
 })
@@ -187,14 +201,8 @@ export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing'
   if (await d.testChrome()) return 'existing'
   for (const port of ports(d.env)) if (await d.isReady(port)) return 'existing'
 
-  // WSL 에서는 Windows 의 Chrome 을 쓴다. WSL 안에 화면이 있어도 Linux 브라우저를 띄우지 않는다.
-  if (d.platform === 'linux' && (d.env.WSL_DISTRO_NAME || d.env.WSL_INTEROP))
-    throw Error(
-      t(
-        'On WSL, QA uses Chrome on Windows, and it cannot be reached. Launch it on Windows as in section 2.4 of the operation runbook, then start again.',
-        'WSL 에서는 Windows 의 Chrome 을 쓰는데 연결되지 않습니다. 운영 런북 §2.4대로 Windows 에서 띄운 뒤 다시 시작하세요.',
-      ),
-    )
+  // WSL 안에 화면이 있어도 Linux 브라우저를 띄우지 않는다.
+  if (isWsl(d.platform, d.env)) return d.wsl()
   const taken = await d.isTaken(PORT)
   if (taken) {
     // 막 뜨는 중인 Chrome 일 수 있어 잠시 기다린다.

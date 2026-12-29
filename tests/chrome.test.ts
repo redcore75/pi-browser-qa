@@ -5,7 +5,15 @@ import { createServer as createHttp } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { browsers, ensureChrome, portTaken, profileUrl, quietProfile, type ChromeDeps } from '../extensions/chrome.ts'
+import {
+  browsers,
+  ensureChrome,
+  portTaken,
+  profileUrl,
+  quietProfile,
+  usableUrl,
+  type ChromeDeps,
+} from '../extensions/chrome.ts'
 
 function fake(over: Partial<ChromeDeps> = {}) {
   const launched: { exe: string; args: string[] }[] = []
@@ -17,6 +25,7 @@ function fake(over: Partial<ChromeDeps> = {}) {
     isReady: async () => launched.length > 0,
     isTaken: async () => false,
     testChrome: async () => false,
+    wsl: async () => assert.fail('not on WSL'),
     isExecutable: async () => true,
     quiet: async () => {},
     launch: async (exe, args) => {
@@ -146,19 +155,32 @@ test('the next browser and its own profile are used when Chrome is not installed
   assert.equal(await ensureChrome(f.deps), 'launched')
   assert.ok(f.launched[0].args.includes('--user-data-dir=/home/qa/.edge-pi-test'))
 })
-test('WSL never launches a Linux browser and asks for Chrome on Windows', async () => {
+test('WSL uses Chrome on Windows, never a Linux browser', async () => {
   const env = { PATH: '/usr/bin', DISPLAY: ':0', WSL_DISTRO_NAME: 'Ubuntu' }
-  const f = fake({ platform: 'linux', env })
-  await assert.rejects(ensureChrome(f.deps), /Windows/)
+  let asked = 0
+  const wsl = async () => (asked++, 'launched' as const)
+  const f = fake({ platform: 'linux', env, wsl, isReady: async () => false })
+  assert.equal(await ensureChrome(f.deps), 'launched')
+  assert.equal(asked, 1)
   assert.equal(f.launched.length, 0)
-  const open = fake({ platform: 'linux', env, isReady: async () => true })
+  const open = fake({ platform: 'linux', env, wsl, isReady: async () => true })
   assert.equal(await ensureChrome(open.deps), 'existing')
+  assert.equal(asked, 1)
+})
+test('on WSL only a browser that runs on Windows counts as reachable', () => {
+  const at = (agent: string) => ({ webSocketDebuggerUrl: 'ws://127.0.0.1:9222/x', 'User-Agent': agent })
+  assert.equal(usableUrl(at('Mozilla/5.0 (X11; Linux x86_64)'), true), undefined)
+  assert.equal(usableUrl(at('Mozilla/5.0 (Windows NT 10.0; Win64; x64)'), true), 'ws://127.0.0.1:9222/x')
+  assert.equal(usableUrl(at('Mozilla/5.0 (X11; Linux x86_64)'), false), 'ws://127.0.0.1:9222/x')
+  assert.equal(usableUrl({}, false), undefined)
 })
 test('the port file counts only while the Chrome that wrote it is the one answering', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'browser-qa-port-'))
   const server = createHttp((_q, r) => {
     const { port } = server.address() as { port: number }
-    r.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/mine` }))
+    const webSocketDebuggerUrl = `ws://127.0.0.1:${port}/devtools/browser/mine`
+    // 이 테스트를 WSL 에서 돌려도 같도록 Windows 의 브라우저로 답한다.
+    r.end(JSON.stringify({ webSocketDebuggerUrl, 'User-Agent': 'Windows NT 10.0' }))
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const { port } = server.address() as { port: number }

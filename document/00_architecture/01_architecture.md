@@ -15,6 +15,7 @@ English | [한국어](01_architecture.ko.md)
 | `extensions/chrome.ts` | Finds and launches the dedicated test Chrome (or Edge or Chromium). Does not depend on Pi |
 | `extensions/dialogs.ts` | Answers the site's alert, confirm, prompt, and leave-page dialogs on the controlled tab. Does not depend on Pi |
 | `extensions/tabs.ts` | Closes tabs that earlier runs used. Does not depend on Pi |
+| `extensions/wsl.ts` | On WSL, launches Chrome on Windows and relays the connection to it. Does not depend on Pi |
 | `extensions/harness.ts` | Starts the harness daemon so that it sees only the test Chrome, and connects without the saved browser profile. Does not depend on Pi |
 | `extensions/tab-mark.ts` | The icon and title mark on the controlled tab. Does not depend on Pi |
 | `extensions/lang.ts` | Picks the output language |
@@ -116,7 +117,9 @@ Outside a QA run, the model can see `browser_qa_start`. When the user gives an a
 - After the user confirms, starting QA looks for a running Chrome in this order: a test Chrome on a free port (from `DevToolsActivePort` in the test profile, only if the Chrome that wrote it is the one answering), then `/json/version` on `127.0.0.1:9222` and on `BU_CDP_PORTS`. If none answers, a browser is launched with a test profile and given up to 15 seconds. On failure the run stays ready.
 - The first one installed is used: Chrome (`~/.chrome-pi-test`), Edge (`~/.edge-pi-test`), Chromium (`~/.chromium-pi-test`; the snap package uses `~/snap/chromium/common/pi-test` because it cannot write to hidden folders).
 - Port 9222 is used when it is free. If it is held but does not answer `/json/version` (remote debugging turned on at `chrome://inspect` behaves this way), and still does not after about 3 seconds, the test Chrome is launched with port 0 so that it picks a free port. The user does not have to clear the port.
-- On WSL no Linux browser is launched. If Chrome on Windows cannot be reached, the user is told to launch it there. Without a screen on Linux (`DISPLAY`), nothing is launched.
+- On WSL, Chrome on Windows is always used, launched with the Windows test profile and a free port. A browser running inside WSL is neither launched nor used, even if it answers on port 9222. Under WSL's default NAT network, WSL cannot reach `127.0.0.1` on Windows, so the extension listens on a loopback port in WSL and passes each connection to Windows through a PowerShell process. This needs no administrator rights, port forwarding, or firewall change. The relay's address is written to `~/.chrome-pi-test/DevToolsActivePort` in WSL, where the daemon finds it. The relay ends with Pi and is set up again by the next start or resume.
+- On WSL, when the model calls `browser_setup` outside QA, the same preparation runs first. Without it the harness finds no browser, and the model may try to solve that through the shell. If Chrome on Windows cannot be used, the call is blocked with the reason.
+- Without a screen on Linux (`DISPLAY`), nothing is launched.
 - Run time is counted from when Chrome is ready. The launched Chrome is detached from Pi and is not closed when QA ends.
 - Before launching, Chrome's own popups are turned off in the test profile's `Default/Preferences`: the leaked-password warning, offers to save passwords, addresses, and cards, automatic sign-in, and translation. They are outside the page, so they do not appear in screenshots and cannot be closed over CDP, and the password warning blocks input to the page. Other settings are kept. A Chrome that is already running is not changed, because it overwrites this file when it closes. If this fails, Chrome is launched anyway.
 - If `BU_CDP_WS` is set, nothing is checked or launched. Resuming launches Chrome in the same way if none is running.

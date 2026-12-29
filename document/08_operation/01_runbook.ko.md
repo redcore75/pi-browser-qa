@@ -14,7 +14,7 @@
 |---|---|---|
 | Linux · macOS | bash · zsh | bash 블록을 쓴다 |
 | Windows (네이티브) | PowerShell | 설치 명령은 같다. 블록이 나뉜 곳은 PowerShell 쪽을 쓴다. Pi 가 쓰는 Git Bash 설정은 Pi 문서 `docs/windows.md` 를 따른다 |
-| Windows (WSL) | WSL 안의 bash | Linux 절차를 WSL 안에서 따르고, Chrome 은 Windows 에서 띄운다([§2.4](#24-windows-wsl)) |
+| Windows (WSL) | WSL 안의 bash | Linux 절차를 WSL 안에서 따른다. Chrome 은 Windows 의 것을 쓴다([§2.4](#24-windows-wsl)) |
 
 이 패키지와 하네스의 실제 동작은 어느 운영체제에서도 아직 확인하지 않았다. 하네스 문서도 Linux(X11) 에서만 측정했다고 적고 있다.
 
@@ -104,7 +104,7 @@ pi install ./pi-browser-qa
 
 ## 2. Chrome 연결
 
-보통은 Chrome 을 직접 띄우거나 디버깅을 설정할 필요가 없다. `/bqa-start` 가 연결할 Chrome 이 없으면 테스트 전용 프로필(`~/.chrome-pi-test`)로 띄우고, Chrome 이 없으면 Edge 나 Chromium 을 쓴다. 9222 포트를 이미 쓰고 있으면 빈 포트를 고른다. Chrome 을 Windows 에서 띄우는 WSL, 자동 실행이 실패할 때, 로그인을 미리 해 둘 때 아래 절차로 직접 띄운다. SSH 로 접속한 서버에서는 그 서버 X 세션의 `DISPLAY` 가 Pi 에 있어야 한다([§2.1](#21-linux)).
+보통은 Chrome 을 직접 띄우거나 디버깅을 설정할 필요가 없다. `/bqa-start` 가 연결할 Chrome 이 없으면 테스트 전용 프로필(`~/.chrome-pi-test`)로 띄우고, Chrome 이 없으면 Edge 나 Chromium 을 쓴다. 9222 포트를 이미 쓰고 있으면 빈 포트를 고른다. WSL 에서는 Windows 의 Chrome 을 띄운다. 자동 실행이 실패하거나 로그인을 미리 해 둘 때 아래 절차로 직접 띄운다. SSH 로 접속한 서버에서는 그 서버 X 세션의 `DISPLAY` 가 Pi 에 있어야 한다([§2.1](#21-linux)).
 
 어느 운영체제든 기존 프로필과 분리한 테스트 전용 데이터 디렉터리로, 디버깅 포트를 `127.0.0.1` 에만 열어 띄운다. Chrome 136 이후는 기본 프로필에서 원격 디버깅 옵션을 무시하므로 `--user-data-dir` 를 따로 줘야 한다. CDP 포트로 브라우저와 로그인 세션을 제어할 수 있으므로 외부 네트워크에 공개하지 않는다.
 
@@ -165,11 +165,11 @@ Windows 방화벽이 허용을 물으면 외부 네트워크 허용은 하지 �
 
 ### 2.4 Windows (WSL)
 
-Pi 를 WSL 안에서 돌리고 Chrome 은 Windows 에서 [§2.3](#23-windows) 으로 띄운다. WSL 에서 Windows 의 `127.0.0.1` 에 닿으려면 `.wslconfig` 에 `networkingMode=mirrored` 가 필요하다. 기본 NAT 망이면 포트를 따로 전달하거나 `BU_CDP_WS` 를 지정한다. WSL 안에서 확인한다.
+Pi 를 WSL 안에서 돌린다. `/bqa-start` 가 Windows 의 Chrome 을 테스트용 프로필(Windows 사용자 폴더의 `.chrome-pi-test`)로 띄우고 연결한다. WSL 에 Chrome 을 설치하거나 `.wslconfig` · 포트 전달 · 방화벽을 설정할 필요가 없다. 그 창에서 테스트 계정으로 한 번 로그인하면 테스트용 프로필에 남는다.
 
-```bash
-curl -fsS http://127.0.0.1:9222/json/version
-```
+- 평소 쓰는 Chrome 프로필을 복사하지 않는다. 모델이 제안해도 거절한다. 복사본에는 로그인 세션이 들어 있어, 디버깅 포트에 닿는 사람은 누구나 쓸 수 있다.
+- 포트를 네트워크에 열지 않는다. 9222 포트의 `portproxy` 항목이나 방화벽 규칙을 추가했다면 지운다.
+- WSL 에서 Windows 프로그램을 실행할 수 있어야 한다(`/etc/wsl.conf` 의 `[interop]`, 기본으로 켜져 있다).
 
 ## 3. 대상별 실행
 

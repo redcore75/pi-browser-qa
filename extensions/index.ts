@@ -24,7 +24,7 @@ import {
   type State,
   type Result,
 } from './core.ts'
-import { ensureChrome } from './chrome.ts'
+import { ensureChrome, isWsl } from './chrome.ts'
 import { bypassProfile } from './harness.ts'
 import { watchDialogs, type Dialog, type WatchDialogs, type Watcher } from './dialogs.ts'
 import { closeTabs, hasTab, type OldTab } from './tabs.ts'
@@ -77,9 +77,11 @@ export function createExtension(
   watch: WatchDialogs = watchDialogs,
   closeOld: (tabs: OldTab[]) => Promise<boolean> = closeTabs,
   inChrome: (targetId: string) => Promise<boolean | undefined> = hasTab,
+  wsl: () => boolean = isWsl,
 ) {
   // 하네스는 한 번 연결하면 프로필을 쓸지 다시 정하지 않으므로 세션에서 한 번만 하면 된다.
   let bypassed = false
+  const harnessPath = () => pi.getAllTools().find((t) => t.name === 'browser_setup')?.sourceInfo?.path
   let watcher: Watcher | null = null
   // 모델에 아직 알리지 않은, 처리한 창
   let popups: Dialog[] = []
@@ -416,8 +418,37 @@ export function createExtension(
     if (!state) throw Error(t('No run', '실행 없음'))
     notify(ctx, store.report(state))
   })
-  pi.on('tool_call', (e) => {
+  // QA 밖에서 browser_setup 이 끝나면 되돌릴 주소
+  let setupCall: { id: string; restore: () => void } | null = null
+  const setupDone = () => {
+    setupCall?.restore()
+    setupCall = null
+  }
+  /**
+   * 모델이 QA 를 거치지 않고 하네스를 바로 연결할 때도 WSL 에서는 Windows 의 Chrome 을 쓰게 한다.
+   * 두면 하네스가 브라우저를 찾지 못하고, 모델이 셸로 WSL 안에 브라우저를 띄우거나 Windows 의 포트를 연다.
+   */
+  async function prepareSetup(id: string) {
+    setupDone()
+    try {
+      await chrome()
+    } catch (e) {
+      return {
+        block: true,
+        reason:
+          clean((e as Error).message, 350) +
+          ' Tell the user this. Do not launch a browser in WSL, close browsers, or change ports or the firewall.',
+      }
+    }
+    const restore = await bypass(harnessPath())
+    if (restore) setupCall = { id, restore }
+  }
+  pi.on('tool_result', (e) => {
+    if (e.toolCallId === setupCall?.id) setupDone()
+  })
+  pi.on('tool_call', async (e) => {
     if (requested) return { block: true, reason: 'QA is about to start', terminate: true }
+    if (!lock && e.toolName === 'browser_setup' && wsl()) return prepareSetup(e.toolCallId)
     if (!lock || !savedTools) return
     if (!state || state.status !== 'running')
       return { block: true, reason: 'QA has ended or is paused', terminate: true }
@@ -514,6 +545,7 @@ export function createExtension(
     }
   })
   pi.on('agent_settled', async (e, ctx) => {
+    setupDone()
     if (lock) {
       if (state?.status === 'running')
         finish(
@@ -555,6 +587,7 @@ export function createExtension(
     }
   })
   pi.on('session_shutdown', () => {
+    setupDone()
     requested = null
     if (lock) {
       if (state?.status === 'running') finish('paused', t('Session ended', '세션 종료'))
@@ -619,6 +652,7 @@ export function createExtension(
     promptSnippet: 'Start website QA (testing with recorded results and a report) from a user request',
     promptGuidelines: [
       'When the user gives a URL and asks to test, check, or QA it, call browser_qa_start instead of operating the page with other browser_* tools. If there is no URL, ask for it first.',
+      'QA launches the test browser itself. Never launch or close browsers, or change ports or the firewall, through the shell for it.',
       'To continue a paused run, for example after the user logged in, call browser_qa_resume, not browser_qa_start.',
     ],
     exposure: 'model-only',
@@ -736,8 +770,7 @@ export function createExtension(
         const s = active()
         // 수락은 요청한 행동에서 다음 조작 전까지만 유효하다.
         acceptNext = false
-        if (!bypassed)
-          restoreAddress = await bypass(pi.getAllTools().find((t) => t.name === 'browser_setup')?.sourceInfo?.path)
+        if (!bypassed) restoreAddress = await bypass(harnessPath())
         const call = async (name: string, args: unknown) => {
           if (signal?.aborted) throw Error('Aborted')
           const r = await ctx.executeTool(name, args, { signal })

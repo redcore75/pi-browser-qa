@@ -14,7 +14,7 @@ You need Pi 1.12.0, Node 22 or later, Chrome, a graphical session, and a model c
 |---|---|---|
 | Linux, macOS | bash, zsh | Use the bash blocks |
 | Windows (native) | PowerShell | The install commands are the same. Where blocks differ, use the PowerShell one. For the Git Bash setup Pi uses, follow `docs/windows.md` in the Pi documentation |
-| Windows (WSL) | bash inside WSL | Follow the Linux steps inside WSL, and launch Chrome on Windows ([§2.4](#24-windows-wsl)) |
+| Windows (WSL) | bash inside WSL | Follow the Linux steps inside WSL. Chrome on Windows is used ([§2.4](#24-windows-wsl)) |
 
 This package and the harness have not yet been confirmed to work on any operating system. The harness's own documentation also says it was measured only on Linux (X11).
 
@@ -104,7 +104,7 @@ To remove it, run `pi remove ./pi-browser-qa` from the same location.
 
 ## 2. Connecting Chrome
 
-You usually do not need to launch Chrome or set up debugging yourself. If there is no Chrome to connect to, `/bqa-start` launches one with a dedicated test profile (`~/.chrome-pi-test`), and uses Edge or Chromium if Chrome is not installed. If port 9222 is in use, it picks a free port. Use the steps below on WSL, where Chrome runs on Windows, if the automatic launch fails, or if you want to sign in beforehand. On a server reached over SSH, Pi needs the `DISPLAY` of an X session on that server ([§2.1](#21-linux)).
+You usually do not need to launch Chrome or set up debugging yourself. If there is no Chrome to connect to, `/bqa-start` launches one with a dedicated test profile (`~/.chrome-pi-test`), and uses Edge or Chromium if Chrome is not installed. If port 9222 is in use, it picks a free port. On WSL it launches Chrome on Windows. Use the steps below if the automatic launch fails or if you want to sign in beforehand. On a server reached over SSH, Pi needs the `DISPLAY` of an X session on that server ([§2.1](#21-linux)).
 
 On every operating system, use a test-only data directory separate from your existing profile, and open the debugging port only on `127.0.0.1`. Since version 136, Chrome ignores remote debugging options on the default profile, so `--user-data-dir` is required. The CDP port gives control of the browser and its signed-in sessions, so never expose it to an external network.
 
@@ -165,11 +165,11 @@ If Windows Firewall asks, do not allow external network access. The port is open
 
 ### 2.4 Windows (WSL)
 
-Run Pi inside WSL and launch Chrome on Windows as in [§2.3](#23-windows). To reach Windows' `127.0.0.1` from WSL, `.wslconfig` needs `networkingMode=mirrored`. With the default NAT network, forward the port or set `BU_CDP_WS`. Check from inside WSL.
+Run Pi inside WSL. `/bqa-start` launches Chrome on Windows with a test profile (`.chrome-pi-test` in your Windows user folder) and connects to it. Nothing needs to be set up: no Chrome in WSL, no `.wslconfig` change, no port forwarding, and no firewall rule. Sign in to the test account once in that window; the test profile keeps the sign-in.
 
-```bash
-curl -fsS http://127.0.0.1:9222/json/version
-```
+- Do not copy your everyday Chrome profile, and refuse if the model offers to. A copy holds your signed-in sessions, and anyone who reaches its debugging port can use them.
+- Do not open the port to the network. If a `portproxy` entry or a firewall rule was added for port 9222, remove it.
+- WSL must be able to run Windows programs (`[interop]` in `/etc/wsl.conf`, on by default).
 
 ## 3. Running against a target
 

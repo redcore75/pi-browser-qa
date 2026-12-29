@@ -46,7 +46,8 @@ function fixture() {
     bypass: () => Promise<(() => void) | null> = async () => null,
     watch: WatchDialogs = async () => null,
     closeOld: (tabs: OldTab[]) => Promise<boolean> = async () => true,
-    inChrome: (id: string) => Promise<boolean | undefined> = async () => true
+    inChrome: (id: string) => Promise<boolean | undefined> = async () => true,
+    wsl = false
   const notices: string[] = []
   const pi: any = {
     on: (n: string, f: Function) => (events[n] = f),
@@ -64,6 +65,7 @@ function fixture() {
     (...a) => watch(...a),
     (tabs) => closeOld(tabs),
     (id) => inChrome(id),
+    () => wsl,
   )
   const ctx: any = {
     cwd,
@@ -125,6 +127,7 @@ function fixture() {
     setBypass: (b: typeof bypass) => (bypass = b),
     setWatch: (w: WatchDialogs) => (watch = w),
     setCloseOld: (c: typeof closeOld) => (closeOld = c),
+    setWsl: () => (wsl = true),
     setInChrome: (c: typeof inChrome) => (inChrome = c),
     disconnect: () => (connected = false),
     notices,
@@ -142,7 +145,7 @@ test('QA lifecycle, browser adapter, compaction, pause/resume and report', async
     assert.equal(f.store.load()?.status, 'running')
     assert.ok(f.prompts[0].includes('browser_qa_page'))
     assert.ok(!f.active().includes('bash'))
-    assert.equal(f.events.tool_call({ toolName: 'bash' }).block, true)
+    assert.equal((await f.events.tool_call({ toolName: 'bash' })).block, true)
     await f.tool('browser_qa_page', { op: 'open' })
     const obs = f.text(await f.tool('browser_qa_page', { op: 'observe' })).match(/Observation ID: (\w+)/)![1]
     await f.tool('browser_qa_record', { op: 'case', id: 'Q1', result: 'pass', evidence: '관찰 ' + obs })
@@ -484,7 +487,7 @@ test('a sentence request starts QA after one confirmation, once the agent settle
     assert.match(asked[0], /https:\/\/game\.test\//)
     assert.match(asked[0], /날씨 검색/)
     assert.equal(f.store.load(), null)
-    assert.equal(f.events.tool_call({ toolName: 'browser_click' }).block, true)
+    assert.equal((await f.events.tool_call({ toolName: 'browser_click' })).block, true)
     await f.events.agent_settled({ aborted: false }, f.ctx)
     const s = f.store.load()!
     assert.equal(s.status, 'running')
@@ -517,7 +520,7 @@ test('a request does not start when refused, without a UI, aborted, or invalid',
     assert.match(no.f.text(await no.f.tool('browser_qa_start', ask)), /declined/)
     await no.f.events.agent_settled({ aborted: false }, no.f.ctx)
     assert.equal(no.f.store.load(), null)
-    assert.equal(no.f.events.tool_call({ toolName: 'bash' }), undefined)
+    assert.equal(await no.f.events.tool_call({ toolName: 'bash' }), undefined)
 
     assert.match(headless.text(await headless.tool('browser_qa_start', ask)), /\/bqa-start/)
     await headless.events.agent_settled({ aborted: false }, headless.ctx)
@@ -526,7 +529,7 @@ test('a request does not start when refused, without a UI, aborted, or invalid',
     await aborted.f.tool('browser_qa_start', ask)
     await aborted.f.events.agent_settled({ aborted: true }, aborted.f.ctx)
     assert.equal(aborted.f.store.load(), null)
-    assert.equal(aborted.f.events.tool_call({ toolName: 'bash' }), undefined)
+    assert.equal(await aborted.f.events.tool_call({ toolName: 'bash' }), undefined)
 
     const bad = await aborted.f.tool('browser_qa_start', { url: 'https://game.test/?q=1' })
     assert.match(aborted.f.text(bad), /query/)
@@ -672,7 +675,7 @@ test('a sentence continues the paused run in the same tab, without another dialo
     f.calls.length = 0
     const r = await f.tool('browser_qa_resume', {})
     assert.equal(r.terminate, true)
-    assert.equal(f.events.tool_call({ toolName: 'browser_click' }).block, true)
+    assert.equal((await f.events.tool_call({ toolName: 'browser_click' })).block, true)
     await f.events.agent_settled({ aborted: false }, f.ctx)
     const s = f.store.load()!
     assert.equal(s.id, before.id)
@@ -1025,6 +1028,32 @@ test('not being able to tell which Chrome is connected does not stop QA', async 
     await f.command('bqa-start')
     await f.tool('browser_qa_page', { op: 'open' })
     assert.equal(f.store.load()!.status, 'running')
+  } finally {
+    f.cleanup()
+  }
+})
+test('on WSL, browser_setup outside QA also gets Chrome on Windows', async () => {
+  const f = fixture()
+  try {
+    const log: string[] = []
+    f.setChrome(async () => (log.push('chrome'), 'launched'))
+    f.setBypass(async () => (log.push('address'), () => log.push('restored')))
+    const event = { toolName: 'browser_setup', toolCallId: 'a' }
+    assert.equal(await f.events.tool_call(event, f.ctx), undefined)
+    assert.deepEqual(log, [])
+    f.setWsl()
+    assert.equal(await f.events.tool_call(event, f.ctx), undefined)
+    assert.deepEqual(log, ['chrome', 'address'])
+    f.events.tool_result({ toolName: 'read', toolCallId: 'b' }, f.ctx)
+    assert.equal(log.length, 2)
+    f.events.tool_result(event, f.ctx)
+    assert.equal(log.at(-1), 'restored')
+    f.setChrome(async () => {
+      throw Error('no Chrome on Windows')
+    })
+    const r = await f.events.tool_call(event, f.ctx)
+    assert.equal(r.block, true)
+    assert.match(r.reason, /no Chrome on Windows.*Do not launch a browser in WSL/)
   } finally {
     f.cleanup()
   }

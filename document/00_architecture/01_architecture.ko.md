@@ -15,6 +15,7 @@
 | `extensions/chrome.ts` | 테스트 전용 Chrome(없으면 Edge · Chromium) 찾기 · 자동 실행. Pi 에 의존하지 않는다 |
 | `extensions/dialogs.ts` | 제어 중인 탭에서 사이트의 alert · confirm · prompt · 페이지 나가기 창에 답한다. Pi 에 의존하지 않는다 |
 | `extensions/tabs.ts` | 이전 실행이 쓰던 탭을 닫는다. Pi 에 의존하지 않는다 |
+| `extensions/wsl.ts` | WSL 에서 Windows 의 Chrome 을 띄우고 연결을 중계한다. Pi 에 의존하지 않는다 |
 | `extensions/harness.ts` | 하네스 데몬이 테스트용 Chrome 만 보도록 띄우고, 저장된 브라우저 프로필 없이 연결. Pi 에 의존하지 않는다 |
 | `extensions/tab-mark.ts` | 제어 중인 탭의 아이콘 · 제목 표시. Pi 에 의존하지 않는다 |
 | `extensions/lang.ts` | 출력 언어 선택 |
@@ -116,7 +117,9 @@ QA 중이 아닐 때 모델은 `browser_qa_start` 를 볼 수 있다. 사용자�
 - QA 시작은 사용자 확인 뒤 떠 있는 Chrome 을 이 순서로 찾는다: 빈 포트로 띄운 테스트용 Chrome(테스트용 프로필의 `DevToolsActivePort`. 파일을 쓴 Chrome 이 답할 때만), 그다음 `127.0.0.1:9222` 와 `BU_CDP_PORTS` 의 `/json/version`. 응답이 없으면 테스트용 프로필로 브라우저를 띄워 최대 15초 기다린다. 실패하면 실행은 ready 로 남는다.
 - 설치된 것 중 먼저 나오는 것을 쓴다: Chrome(`~/.chrome-pi-test`), Edge(`~/.edge-pi-test`), Chromium(`~/.chromium-pi-test`. snap 패키지는 숨은 폴더에 쓸 수 없어 `~/snap/chromium/common/pi-test`).
 - 9222 포트가 비어 있으면 그것을 쓴다. 누군가 쓰고 있는데 `/json/version` 에 답하지 않고(`chrome://inspect` 로 켠 원격 디버깅이 이렇게 동작한다) 3초쯤 기다려도 그대로면, 포트 0 으로 띄워 Chrome 이 빈 포트를 고르게 한다. 사용자가 포트를 비울 필요가 없다.
-- WSL 에서는 Linux 브라우저를 띄우지 않는다. Windows 의 Chrome 에 연결되지 않으면 Windows 에서 띄우라고 알린다. Linux 에 화면(`DISPLAY`)이 없으면 띄우지 않는다.
+- WSL 에서는 항상 Windows 의 Chrome 을 Windows 쪽 테스트용 프로필과 빈 포트로 띄워 쓴다. WSL 안의 브라우저는 9222 포트에서 답하더라도 띄우지도 쓰지도 않는다. WSL 의 기본 NAT 망에서는 Windows 의 `127.0.0.1` 에 닿지 못하므로, 확장이 WSL 의 루프백 포트에서 받은 연결을 PowerShell 프로세스를 거쳐 Windows 로 넘긴다. 관리자 권한 · 포트 전달 · 방화벽 변경이 필요 없다. 중계 주소는 데몬이 찾도록 WSL 의 `~/.chrome-pi-test/DevToolsActivePort` 에 적는다. 중계는 Pi 와 함께 끝나고, 다음 시작이나 재개 때 다시 만든다.
+- WSL 에서 모델이 QA 밖에서 `browser_setup` 을 불러도 먼저 같은 준비를 한다. 그러지 않으면 하네스가 브라우저를 찾지 못하고, 모델이 셸로 해결하려 들 수 있다. Windows 의 Chrome 을 쓸 수 없으면 이유를 알리고 호출을 막는다.
+- Linux 에 화면(`DISPLAY`)이 없으면 띄우지 않는다.
 - 실행 시간은 Chrome 이 준비된 뒤부터 잰다. 띄운 Chrome 은 Pi 와 분리되어 QA 가 끝나도 닫지 않는다.
 - 띄우기 전에 테스트용 프로필의 `Default/Preferences` 에서 Chrome 자체 창을 끈다: 유출된 비밀번호 경고, 비밀번호 · 주소 · 카드 저장 제안, 자동 로그인, 번역. 페이지 밖에 있어 화면 캡처에 보이지 않고 CDP 로 닫을 수 없으며, 비밀번호 경고는 페이지 입력을 막는다. 다른 설정은 그대로 둔다. 이미 떠 있는 Chrome 은 끝날 때 이 파일을 덮어쓰므로 바꾸지 않는다. 실패해도 Chrome 은 띄운다.
 - `BU_CDP_WS` 가 있으면 확인하지도 띄우지도 않는다. 재개할 때도 실행 중인 Chrome 이 없으면 같은 방식으로 띄운다.
