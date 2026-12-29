@@ -72,5 +72,9 @@ with tempfile.TemporaryDirectory(prefix='pi-browser-qa-rpc-') as temp:
   assert all(set(names)=={"browser_qa_page","browser_qa_record"} for i,names in enumerate(requests) if i not in (ASK,RESUME))
   print("ACTUAL PI NESTED TOOL TEST PASS")
  finally:
-  p.terminate();p.wait(timeout=10);print(p.stderr.read()[:2000])
+  p.terminate();p.wait(timeout=10);err=p.stderr.read();print(err[:2000])
+ # 실제 Pi 가 하네스 파일을 읽어 데몬을 먼저 띄우고, 연결할 때만 주소를 바꾼다. 같은 세션에서는 한 번만 한다.
+ tabs=[l for l in err.splitlines() if l.startswith('NEW_TAB')]
+ assert tabs[0]=='NEW_TAB ws=ws://[::ffff:7f00:1]:1/mock daemon=ws://127.0.0.1:1/mock',tabs
+ print("PROFILE BYPASS PASS")
 srv.shutdown()

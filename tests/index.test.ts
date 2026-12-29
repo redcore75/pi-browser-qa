@@ -39,7 +39,8 @@ function fixture() {
     args: Record<string, any> = {},
     field = 'ok',
     chrome: () => Promise<'existing' | 'launched'> = async () => 'existing',
-    connected = true
+    connected = true,
+    bypass: () => Promise<(() => void) | null> = async () => null
   const notices: string[] = []
   const pi: any = {
     on: (n: string, f: Function) => (events[n] = f),
@@ -50,7 +51,11 @@ function fixture() {
     setActiveTools: (a: string[]) => (active = a),
     sendUserMessage: (s: string) => prompts.push(s),
   }
-  createExtension(pi, () => chrome())
+  createExtension(
+    pi,
+    () => chrome(),
+    () => bypass(),
+  )
   const ctx: any = {
     cwd,
     isIdle: () => true,
@@ -108,6 +113,7 @@ function fixture() {
     args,
     setField: (k: string) => (field = k),
     setChrome: (c: typeof chrome) => (chrome = c),
+    setBypass: (b: typeof bypass) => (bypass = b),
     disconnect: () => (connected = false),
     notices,
     text,
@@ -777,5 +783,73 @@ test('one line with only a URL runs the basic checks; a refusal keeps the earlie
   } finally {
     yes.f.cleanup()
     no.f.cleanup()
+  }
+})
+test('a wrong browser profile selection pauses at once and tells the user how to clear it', async () => {
+  for (const message of [
+    'browser_setup failed (internal): Connection failed: couldn\'t open a window in "Work" automatically — open a window yourself',
+    'Connection failed: the selected profile "Work" belongs to /a, but the harness is connected to /b.',
+  ]) {
+    const f = fixture()
+    try {
+      const orig = f.ctx.executeTool
+      f.ctx.executeTool = async (n: string, a: any) => {
+        if (n !== 'browser_new_tab') return orig(n, a)
+        return { isError: true, result: { content: [{ type: 'text', text: message }] } }
+      }
+      await f.command('bqa-start', 'https://shop.test/ search')
+      const out = f.text(await f.tool('browser_qa_page', { op: 'open' }))
+      assert.match(out, /\/browser-profile/)
+      assert.match(out, /Do not ask the user to open that profile/)
+      assert.equal(f.store.load()?.status, 'paused')
+      await f.events.agent_settled({ aborted: false }, f.ctx)
+      assert.match(f.notices.at(-1)!, /\/browser-profile.*Clear selection/)
+      assert.match(f.notices.at(-1)!, /\/bqa-resume/)
+    } finally {
+      f.cleanup()
+    }
+  }
+})
+
+test('the first page operation connects past the saved profile, once per session', async () => {
+  const f = fixture()
+  try {
+    const log: string[] = []
+    f.setBypass(async () => {
+      log.push('set')
+      return () => log.push('restored after ' + f.calls.length)
+    })
+    await f.command('bqa-start', 'https://shop.test/ search')
+    f.calls.length = 0
+    await f.tool('browser_qa_page', { op: 'open' })
+    assert.ok(f.calls.includes('browser_new_tab'))
+    assert.deepEqual(log, ['set', 'restored after ' + f.calls.length])
+    assert.ok(!f.calls.includes('browser_setup'))
+    await f.tool('browser_qa_page', { op: 'observe' })
+    assert.equal(log.length, 2)
+  } finally {
+    f.cleanup()
+  }
+})
+
+test('a failed operation puts the address back, and the next one tries again', async () => {
+  const f = fixture()
+  try {
+    let set = 0,
+      restored = 0
+    f.setBypass(async () => {
+      set++
+      return () => restored++
+    })
+    const orig = f.ctx.executeTool
+    f.ctx.executeTool = async () => ({ isError: true, result: { content: [{ type: 'text', text: 'boom' }] } })
+    await f.command('bqa-start', 'https://shop.test/ search')
+    await f.tool('browser_qa_page', { op: 'open' })
+    assert.deepEqual([set, restored], [1, 1])
+    f.ctx.executeTool = orig
+    await f.tool('browser_qa_page', { op: 'open' })
+    assert.deepEqual([set, restored], [2, 2])
+  } finally {
+    f.cleanup()
   }
 })

@@ -13,6 +13,7 @@ English | [한국어](01_architecture.ko.md)
 | `extensions/core.ts` | Settings validation, test plan, budget, checkpoint storage, reports. Does not depend on Pi |
 | `extensions/index.ts` | The `/bqa-*` Pi commands, event handling, and three tools for the model |
 | `extensions/chrome.ts` | Finds and launches the dedicated test Chrome. Does not depend on Pi |
+| `extensions/harness.ts` | Connects the harness without its saved browser profile. Does not depend on Pi |
 | `extensions/tab-mark.ts` | The icon and title mark on the controlled tab. Does not depend on Pi |
 | `extensions/lang.ts` | Picks the output language |
 | `skills/browser-qa/SKILL.md` | QA rules the model follows |
@@ -113,6 +114,8 @@ Outside a QA run, the model can see `browser_qa_start`. When the user gives an a
 - Run time is counted from when Chrome is ready. The launched Chrome is detached from Pi and is not closed when QA ends.
 - If `BU_CDP_WS` is set, nothing is checked or launched. Resuming launches Chrome in the same way if none is running.
 - If the harness returns `not_connected` on the first `open`, `browser_setup` is called once and opening the tab is retried. The model does not see this.
+- The harness's saved browser profile is not used, and the harness does not ask for one. The harness skips both for a browser on another machine, so on the first page operation of a session `BU_CDP_WS` is set to the same Chrome written as `[::ffff:7f00:1]`, and put back when the operation ends. The harness's daemon makes the real connection and does not use this address; it is started first so that it does not inherit it. The saved selection itself is not changed.
+- This relies on harness 0.19.2 internals (`src/daemon/spawn.ts` and its loopback check). If it cannot be done, or the harness was already connected with a profile in this session, the harness behaves as usual; if it then fails on the profile, the run pauses and tells the user to clear the selection.
 
 ## 3. Run limits
 

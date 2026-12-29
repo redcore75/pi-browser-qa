@@ -28,7 +28,8 @@ export default function (pi: any) {
       async execute() {
         const details =
           name === 'browser_new_tab'
-            ? { targetId: 'fake' }
+            ? (process.stderr.write(`NEW_TAB ws=${process.env.BU_CDP_WS} daemon=${process.env.MOCK_DAEMON_SAW}\n`),
+              { targetId: 'fake' })
             : name === 'browser_current_tab'
               ? { targetId: 'fake', owned: true, url: 'https://example.test/' }
               : {}

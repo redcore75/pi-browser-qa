@@ -25,6 +25,7 @@ import {
   type Result,
 } from './core.ts'
 import { ensureChrome } from './chrome.ts'
+import { bypassProfile } from './harness.ts'
 import { t } from './lang.ts'
 import { MARK_ID, markTab, unmarkTab } from './tab-mark.ts'
 
@@ -66,7 +67,13 @@ const rules = () =>
 const textResult = (text: string) => ({ content: [{ type: 'text' as const, text }], details: {} })
 const string = (max = 400) => Type.String({ maxLength: max })
 export default (pi: ExtensionAPI) => createExtension(pi)
-export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existing' | 'launched'> = ensureChrome) {
+export function createExtension(
+  pi: ExtensionAPI,
+  chrome: () => Promise<'existing' | 'launched'> = ensureChrome,
+  bypass: (harness: string | undefined) => Promise<(() => void) | null> = bypassProfile,
+) {
+  // 하네스는 한 번 연결하면 프로필을 쓸지 다시 정하지 않으므로 세션에서 한 번만 하면 된다.
+  let bypassed = false
   let store: Store
   let state: State | null = null
   let savedTools: string[] | null = null
@@ -668,8 +675,11 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
     async execute(_id, p, signal, _up, ctx) {
       if (busy) return textResult('Another browser operation is in progress')
       busy = true
+      let restoreAddress: (() => void) | null = null
       try {
         const s = active()
+        if (!bypassed)
+          restoreAddress = await bypass(pi.getAllTools().find((t) => t.name === 'browser_setup')?.sourceInfo?.path)
         const call = async (name: string, args: unknown) => {
           if (signal?.aborted) throw Error('Aborted')
           const r = await ctx.executeTool(name, args, { signal })
@@ -716,11 +726,26 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
           image: any
         if (p.op === 'open') {
           const connected = (f: () => Promise<any>) =>
-            f().catch(async (e: Error) => {
-              if (!e.message.includes('(not_connected)')) throw e
-              await call('browser_setup', {})
-              return f()
-            })
+            f()
+              .catch(async (e: Error) => {
+                if (!e.message.includes('(not_connected)')) throw e
+                await call('browser_setup', {})
+                return f()
+              })
+              .catch((e: Error) => {
+                // 하네스에 저장된 프로필이 연결된 Chrome 의 것이 아니면 몇 번을 다시 해도 실패한다.
+                if (!/couldn't open a window in|the selected profile/.test(e.message)) throw e
+                finish(
+                  'paused',
+                  t(
+                    'The saved browser profile is not in the test Chrome. Run /browser-profile and choose Clear selection. If asked for a profile again, choose Clear selection again',
+                    '저장된 브라우저 프로필이 테스트용 Chrome 의 것이 아닙니다. /browser-profile 에서 Clear selection 을 고르세요. 프로필을 다시 물어도 Clear selection 을 고르세요',
+                  ),
+                )
+                throw Error(
+                  'QA is paused: the browser profile saved in the harness is not in the test Chrome. Do not ask the user to open that profile. Tell the user to run /browser-profile, choose Clear selection, then enter /bqa-resume.',
+                )
+              })
           let lost = false
           if (s.targetId) {
             try {
@@ -877,6 +902,7 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
         s.failures = 0
         save()
         store.event(s, 'browser', { op: p.op, ok: true, ref: p.ref ?? null })
+        if (restoreAddress) bypassed = true
         return { content: [{ type: 'text' as const, text: output }, ...(image ? [image] : [])], details: {} }
       } catch (e) {
         if (state && lock && state.status === 'running') {
@@ -889,6 +915,7 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
         }
         return textResult('QA error: ' + clean((e as Error).message, 300))
       } finally {
+        restoreAddress?.()
         busy = false
       }
     },

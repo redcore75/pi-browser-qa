@@ -32,19 +32,39 @@ export function chromePaths(platform: string, env: Env, home: string): string[] 
   return ['google-chrome', 'google-chrome-stable'].flatMap((n) => dirs.map((d) => posix.join(d, n)))
 }
 
+/** 하네스가 찾아보는 포트. 9222 가 먼저다. */
+const ports = (env: Env) => [
+  ...new Set([
+    PORT,
+    ...(env.BU_CDP_PORTS ?? '')
+      .split(',')
+      .map((p) => Number(p.trim()))
+      .filter((p) => Number.isInteger(p) && p > 0 && p < 65536),
+  ]),
+]
+const wsUrlAt = async (port: number): Promise<string | undefined> => {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500) })
+    const url = ((await r.json()) as { webSocketDebuggerUrl?: unknown }).webSocketDebuggerUrl
+    return r.ok && typeof url === 'string' ? url : undefined
+  } catch {
+    return undefined
+  }
+}
+/** 지금 연결할 수 있는 Chrome 의 주소. 사용자가 지정한 주소가 있으면 그것이다. */
+export async function chromeUrl(env: Env = process.env): Promise<string | undefined> {
+  if (env.BU_CDP_WS?.trim()) return env.BU_CDP_WS.trim()
+  for (const port of ports(env)) {
+    const url = await wsUrlAt(port)
+    if (url) return url
+  }
+}
+
 const system = (): ChromeDeps => ({
   platform: process.platform,
   env: process.env,
   home: homedir(),
-  isReady: async (port) => {
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500) })
-      const body = (await r.json()) as { webSocketDebuggerUrl?: unknown }
-      return r.ok && typeof body.webSocketDebuggerUrl === 'string'
-    } catch {
-      return false
-    }
-  },
+  isReady: async (port) => !!(await wsUrlAt(port)),
   isExecutable: (path) =>
     access(path, constants.X_OK).then(
       () => true,
@@ -66,11 +86,7 @@ const system = (): ChromeDeps => ({
 export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing' | 'launched'> {
   // 사용자가 연결 대상을 직접 지정했으면 하네스에 맡긴다.
   if (d.env.BU_CDP_WS?.trim()) return 'existing'
-  const extra = (d.env.BU_CDP_PORTS ?? '')
-    .split(',')
-    .map((p) => Number(p.trim()))
-    .filter((p) => Number.isInteger(p) && p > 0 && p < 65536)
-  for (const port of new Set([PORT, ...extra])) if (await d.isReady(port)) return 'existing'
+  for (const port of ports(d.env)) if (await d.isReady(port)) return 'existing'
 
   if (d.platform === 'linux' && !d.env.DISPLAY && !d.env.WAYLAND_DISPLAY)
     throw Error(

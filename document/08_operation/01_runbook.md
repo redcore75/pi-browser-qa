@@ -213,7 +213,7 @@ Go to https://www.google.com/, search for "Seoul weather", and test that results
 
 - If the model operates the browser directly instead of starting QA, press Escape and start with one line: `/bqa-start https://www.google.com/ search for "Seoul weather"`. It does not depend on the model. Actions outside QA have no records or limits.
 - Do not put passwords in the request; goals are saved in the run records.
-- If the harness asks which browser profile to use, do not pick your everyday one. If one is already selected and QA cannot open a window in it, run `/browser-profile` and choose Clear selection.
+- QA ignores the browser profile saved in the harness and always uses the connected test Chrome. If QA still pauses with a notice about the profile, the harness was probably connected with it earlier in the same Pi session. A page titled "pi browser harness — opening this profile…" may be left in your everyday Chrome; close it, run `/browser-profile`, choose Clear selection, then `/bqa-resume`.
 - When QA ends or pauses, the status and report location are shown. If a paused run can continue, the notice also says how: `/bqa-resume`, or a reply that you are done.
 
 - If the harness is not connected yet, QA connects it in its first step. This may open a GitHub tab to test the connection.
