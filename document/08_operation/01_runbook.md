@@ -213,6 +213,10 @@ Go to https://www.google.com/, search for "Seoul weather", and test that results
 
 - If the model operates the browser directly instead of starting QA, press Escape and start with one line: `/bqa-start https://www.google.com/ search for "Seoul weather"`. It does not depend on the model. Actions outside QA have no records or limits.
 - Do not put passwords in the request; goals are saved in the run records.
+- The site's own dialogs (alert, confirm, prompt) are closed for you. You are asked only about popups of Chrome itself.
+- If clicks do nothing, look for a Chrome popup such as "Change your password" and close it. The automatic launch turns these off, but only when it starts Chrome itself: close every test Chrome window once, then run `/bqa-start` or `/bqa-resume`. Because the test profile no longer warns about leaked passwords, use only test accounts in it.
+- If starting fails because port 9222 is in use, follow the message: turn off remote debugging at `chrome://inspect/#remote-debugging` in your everyday Chrome, or close the program using the port.
+- Starting a new run closes the previous run's tab. Navigate the tab to another site if you want to keep it. Tabs you opened yourself are not closed.
 - QA ignores the browser profile saved in the harness and always uses the connected test Chrome. If QA still pauses with a notice about the profile, the harness was probably connected with it earlier in the same Pi session. A page titled "pi browser harness — opening this profile…" may be left in your everyday Chrome; close it, run `/browser-profile`, choose Clear selection, then `/bqa-resume`.
 - When QA ends or pauses, the status and report location are shown. If a paused run can continue, the notice also says how: `/bqa-resume`, or a reply that you are done.
 

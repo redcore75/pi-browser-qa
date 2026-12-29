@@ -2,6 +2,7 @@ import { Type } from 'typebox'
 export default function (pi: any) {
   const names = [
     'browser_new_tab',
+    'browser_navigate',
     'browser_current_tab',
     'browser_switch_tab',
     'browser_snapshot',

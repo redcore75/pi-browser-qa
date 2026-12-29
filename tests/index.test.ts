@@ -3,12 +3,15 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { WatchDialogs } from '../extensions/dialogs.ts'
+import type { OldTab } from '../extensions/tabs.ts'
 import { createExtension } from '../extensions/index.ts'
 import { Store } from '../extensions/core.ts'
 import { MARK_ID, markTab, unmarkTab } from '../extensions/tab-mark.ts'
 delete process.env.BROWSER_QA_LANG
 const names = [
   'browser_new_tab',
+  'browser_navigate',
   'browser_current_tab',
   'browser_switch_tab',
   'browser_snapshot',
@@ -40,7 +43,9 @@ function fixture() {
     field = 'ok',
     chrome: () => Promise<'existing' | 'launched'> = async () => 'existing',
     connected = true,
-    bypass: () => Promise<(() => void) | null> = async () => null
+    bypass: () => Promise<(() => void) | null> = async () => null,
+    watch: WatchDialogs = async () => null,
+    closeOld: (tabs: OldTab[]) => Promise<boolean> = async () => true
   const notices: string[] = []
   const pi: any = {
     on: (n: string, f: Function) => (events[n] = f),
@@ -55,6 +60,8 @@ function fixture() {
     pi,
     () => chrome(),
     () => bypass(),
+    (...a) => watch(...a),
+    (tabs) => closeOld(tabs),
   )
   const ctx: any = {
     cwd,
@@ -114,6 +121,8 @@ function fixture() {
     setField: (k: string) => (field = k),
     setChrome: (c: typeof chrome) => (chrome = c),
     setBypass: (b: typeof bypass) => (bypass = b),
+    setWatch: (w: WatchDialogs) => (watch = w),
+    setCloseOld: (c: typeof closeOld) => (closeOld = c),
     disconnect: () => (connected = false),
     notices,
     text,
@@ -420,8 +429,9 @@ test('open connects the harness once when it is not connected yet', async () => 
     f.disconnect()
     await f.tool('browser_qa_page', { op: 'open' })
     assert.deepEqual(f.calls, [
-      'browser_new_tab',
+      'browser_current_tab',
       'browser_setup',
+      'browser_current_tab',
       'browser_new_tab',
       'browser_current_tab',
       'browser_execute_js',
@@ -819,13 +829,14 @@ test('the first page operation connects past the saved profile, once per session
       log.push('set')
       return () => log.push('restored after ' + f.calls.length)
     })
+    f.setUrl('https://shop.test/')
     await f.command('bqa-start', 'https://shop.test/ search')
     f.calls.length = 0
-    await f.tool('browser_qa_page', { op: 'open' })
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'open' })), /Test tab ready/)
     assert.ok(f.calls.includes('browser_new_tab'))
     assert.deepEqual(log, ['set', 'restored after ' + f.calls.length])
     assert.ok(!f.calls.includes('browser_setup'))
-    await f.tool('browser_qa_page', { op: 'observe' })
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'observe' })), /Observation ID/)
     assert.equal(log.length, 2)
   } finally {
     f.cleanup()
@@ -843,12 +854,135 @@ test('a failed operation puts the address back, and the next one tries again', a
     })
     const orig = f.ctx.executeTool
     f.ctx.executeTool = async () => ({ isError: true, result: { content: [{ type: 'text', text: 'boom' }] } })
+    f.setUrl('https://shop.test/')
     await f.command('bqa-start', 'https://shop.test/ search')
     await f.tool('browser_qa_page', { op: 'open' })
     assert.deepEqual([set, restored], [1, 1])
     f.ctx.executeTool = orig
     await f.tool('browser_qa_page', { op: 'open' })
     assert.deepEqual([set, restored], [2, 2])
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'observe' })), /Observation ID/)
+    assert.deepEqual([set, restored], [2, 2])
+  } finally {
+    f.cleanup()
+  }
+})
+
+test('site dialogs are answered without the user and reported to the model', async () => {
+  const f = fixture()
+  try {
+    let decide: (type: string) => boolean = () => false
+    let show: (type: string, message: string) => void = () => {}
+    let alive = false,
+      opened = 0
+    f.setWatch(async (targetId, d, handled) => {
+      assert.equal(targetId, 'test-tab')
+      opened++
+      alive = true
+      decide = d
+      show = (type, message) => handled({ type, message, accepted: d(type) })
+      return { targetId, alive: () => alive, close: () => void (alive = false) }
+    })
+    f.setUrl('https://shop.test/')
+    await f.command('bqa-start', 'https://shop.test/ search')
+    await f.tool('browser_qa_page', { op: 'open' })
+    assert.equal(opened, 1)
+
+    const orig = f.ctx.executeTool
+    let pop: [string, string] | null = ['alert', 'Saved']
+    f.ctx.executeTool = async (n: string, a: any) => {
+      if (n === 'browser_click' && pop) show(...pop)
+      return orig(n, a)
+    }
+    let out = f.text(await f.tool('browser_qa_page', { op: 'click', ref: 'e1' }))
+    assert.match(out, /alert.*Saved.*accepted/)
+    pop = ['confirm', 'Delete it?']
+    out = f.text(await f.tool('browser_qa_page', { op: 'click', ref: 'e1' }))
+    assert.match(out, /confirm.*Delete it\?.*dismissed/)
+    assert.match(out, /dialog: "accept"/)
+    out = f.text(await f.tool('browser_qa_page', { op: 'click', ref: 'e1', dialog: 'accept' }))
+    assert.match(out, /Delete it\?.*accepted/)
+    assert.equal(decide('confirm'), false, 'an approval covers one dialog only')
+    pop = null
+    await f.tool('browser_qa_page', { op: 'click', ref: 'e1', dialog: 'accept' })
+    await f.tool('browser_qa_page', { op: 'click', ref: 'e1' })
+    assert.equal(decide('confirm'), false, 'an unused approval ends with the next action')
+    await f.tool('browser_qa_page', { op: 'click', ref: 'e1', dialog: 'accept' })
+    await f.tool('browser_qa_page', { op: 'observe' })
+    assert.equal(decide('confirm'), false, 'an unused approval ends with the next observe')
+    assert.doesNotMatch(f.text(await f.tool('browser_qa_page', { op: 'observe' })), /Delete it/)
+    assert.equal(opened, 1)
+
+    alive = false
+    await f.tool('browser_qa_page', { op: 'observe' })
+    assert.equal(opened, 2)
+    await f.tool('browser_qa_record', { op: 'pause', note: 'login' })
+    assert.equal(alive, false, "after a pause the dialogs are the user's")
+  } finally {
+    f.cleanup()
+  }
+})
+
+test('the blank tab made by the harness is used for the test instead of another tab', async () => {
+  const f = fixture()
+  try {
+    f.setUrl('about:blank')
+    const orig = f.ctx.executeTool
+    const order: string[] = []
+    f.setWatch(async (targetId) => {
+      order.push('watch ' + targetId)
+      return { targetId, alive: () => true, close: () => {} }
+    })
+    f.ctx.executeTool = async (n: string, a: any) => {
+      if (n === 'browser_navigate') {
+        order.push('navigate ' + a.url)
+        f.setUrl(a.url)
+      }
+      return orig(n, a)
+    }
+    await f.command('bqa-start', 'https://shop.test/ search')
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'open' })), /Test tab ready/)
+    assert.deepEqual(order, ['watch test-tab', 'navigate https://shop.test/'])
+    assert.ok(!f.calls.includes('browser_new_tab'))
+    assert.equal(f.store.load()?.targetId, 'test-tab')
+  } finally {
+    f.cleanup()
+  }
+})
+test('the tab of the previous run is closed once the new one is open', async () => {
+  const f = fixture()
+  try {
+    f.setUrl('https://shop.test/')
+    const asked: OldTab[][] = []
+    let ok = false
+    f.setCloseOld(async (tabs) => {
+      asked.push(tabs)
+      return ok
+    })
+    let id = 0
+    const orig = f.ctx.executeTool
+    f.ctx.executeTool = async (n: string, a: any) => {
+      const r = await orig(n, a)
+      if (n === 'browser_new_tab') id++
+      if (n === 'browser_new_tab' || n === 'browser_current_tab') r.result.details.targetId = 'tab-' + id
+      return r
+    }
+    await f.command('bqa-start', 'https://shop.test/ search')
+    await f.tool('browser_qa_page', { op: 'open' })
+    await f.tool('browser_qa_record', { op: 'finish', note: 'done' })
+    await f.events.agent_settled({ aborted: false }, f.ctx)
+    assert.equal(asked.length, 0, 'the finished page stays for the user to look at')
+
+    await f.command('bqa-start', 'https://shop.test/ cart')
+    assert.equal(asked.length, 0)
+    await f.tool('browser_qa_page', { op: 'open' })
+    assert.deepEqual(asked, [[{ id: 'tab-1', url: 'https://shop.test/' }]])
+    ok = true
+    await f.tool('browser_qa_page', { op: 'open' })
+    assert.equal(asked.length, 2, 'a failed close is tried again')
+    await f.tool('browser_qa_page', { op: 'open' })
+    assert.equal(asked.length, 2)
+    assert.equal(f.store.load()?.targetId, 'tab-2')
   } finally {
     f.cleanup()
   }

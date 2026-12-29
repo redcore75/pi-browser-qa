@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromePaths, ensureChrome, type ChromeDeps } from '../extensions/chrome.ts'
+import { chromePaths, ensureChrome, portFile, portTaken, quietProfile, type ChromeDeps } from '../extensions/chrome.ts'
 
 function fake(over: Partial<ChromeDeps> = {}) {
   const launched: { exe: string; args: string[] }[] = []
@@ -11,7 +14,10 @@ function fake(over: Partial<ChromeDeps> = {}) {
     env: {},
     home: '/home/qa',
     isReady: async () => launched.length > 0,
+    isTaken: async () => false,
+    everydayPort: async () => undefined,
     isExecutable: async () => true,
+    quiet: async () => {},
     launch: async (exe, args) => {
       launched.push({ exe, args })
     },
@@ -64,4 +70,84 @@ test('missing Chrome, missing display and no answer are reported', async () => {
   const silent = fake({ isReady: async () => false })
   await assert.rejects(ensureChrome(silent.deps), /9222/)
   assert.equal(silent.launched.length, 1)
+})
+
+test('the test profile is set not to show password popups before Chrome is launched', async () => {
+  const order: string[] = []
+  const f = fake({ quiet: async (dir) => void order.push('quiet ' + dir) })
+  const launch = f.deps.launch
+  f.deps.launch = async (exe, args) => {
+    order.push('launch')
+    await launch(exe, args)
+  }
+  await ensureChrome(f.deps)
+  assert.deepEqual(order, ['quiet ' + join('/home/qa', '.chrome-pi-test'), 'launch'])
+
+  const running = fake({ isReady: async () => true, quiet: async () => assert.fail('a running Chrome is not touched') })
+  assert.equal(await ensureChrome(running.deps), 'existing')
+  const broken = fake({
+    quiet: async () => {
+      throw Error('EACCES')
+    },
+  })
+  assert.equal(await ensureChrome(broken.deps), 'launched')
+})
+test('popup settings are merged into the profile; a file that cannot be read is left alone', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'browser-qa-profile-'))
+  const file = join(dir, 'Default', 'Preferences')
+  try {
+    await quietProfile(dir)
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).profile.password_manager_leak_detection, false)
+    writeFileSync(file, JSON.stringify({ keep: 1, profile: { name: 'QA', password_manager_leak_detection: true } }))
+    await quietProfile(dir)
+    const p = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(p.keep, 1)
+    assert.deepEqual(p.profile, { name: 'QA', password_manager_leak_detection: false })
+    assert.equal(p.credentials_enable_service, false)
+    assert.equal(p.credentials_enable_autosignin, false)
+    assert.equal(p.translate.enabled, false)
+    writeFileSync(file, '{broken')
+    await assert.rejects(quietProfile(dir))
+    assert.equal(readFileSync(file, 'utf8'), '{broken')
+    assert.ok(!existsSync(file + '.browser-qa'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a port held by something else stops at once with what to do, without launching', async () => {
+  const toggle = fake({ isReady: async () => false, isTaken: async () => true, everydayPort: async () => 9222 })
+  await assert.rejects(ensureChrome(toggle.deps), /chrome:\/\/inspect\/#remote-debugging/)
+  assert.equal(toggle.launched.length, 0)
+  const other = fake({ isReady: async () => false, isTaken: async () => true, everydayPort: async () => 9333 })
+  await assert.rejects(
+    ensureChrome(other.deps),
+    (e: Error) => /9222.*in use/.test(e.message) && !/inspect/.test(e.message),
+  )
+  assert.equal(other.launched.length, 0)
+  assert.ok(other.deps.now() < 5000)
+})
+test('a Chrome that is still starting is waited for, not reported as a held port', async () => {
+  let asked = 0
+  const f = fake({ isReady: async () => ++asked > 2, isTaken: async () => true })
+  assert.equal(await ensureChrome(f.deps), 'existing')
+  assert.equal(f.launched.length, 0)
+})
+test('a held port is seen even if it does not speak HTTP; the port file is per platform', async () => {
+  const server = createServer(() => {})
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const { port } = server.address() as { port: number }
+  const taken = await portTaken(port)
+  await new Promise((done) => server.close(done))
+  assert.equal(taken, true)
+  assert.equal(await portTaken(port), false)
+  assert.equal(
+    portFile('darwin', {}, '/home/qa'),
+    '/home/qa/Library/Application Support/Google/Chrome/DevToolsActivePort',
+  )
+  assert.equal(portFile('linux', {}, '/home/qa'), '/home/qa/.config/google-chrome/DevToolsActivePort')
+  assert.equal(
+    portFile('win32', { LOCALAPPDATA: 'C:\\L' }, 'C:\\U'),
+    'C:\\L\\Google\\Chrome\\User Data\\DevToolsActivePort',
+  )
 })

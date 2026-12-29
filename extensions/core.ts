@@ -46,6 +46,8 @@ export interface State {
   deadline: number | null
   updatedAt: string
   targetId: string | null
+  /** 더는 쓰지 않지만 아직 닫지 않은 탭 */
+  oldTabs?: { id: string; url: string }[]
   cases: Case[]
   bugs: Bug[]
   actions: number

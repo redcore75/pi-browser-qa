@@ -13,6 +13,8 @@ English | [한국어](01_architecture.ko.md)
 | `extensions/core.ts` | Settings validation, test plan, budget, checkpoint storage, reports. Does not depend on Pi |
 | `extensions/index.ts` | The `/bqa-*` Pi commands, event handling, and three tools for the model |
 | `extensions/chrome.ts` | Finds and launches the dedicated test Chrome. Does not depend on Pi |
+| `extensions/dialogs.ts` | Answers the site's alert, confirm, prompt, and leave-page dialogs on the controlled tab. Does not depend on Pi |
+| `extensions/tabs.ts` | Closes tabs that earlier runs used. Does not depend on Pi |
 | `extensions/harness.ts` | Connects the harness without its saved browser profile. Does not depend on Pi |
 | `extensions/tab-mark.ts` | The icon and title mark on the controlled tab. Does not depend on Pi |
 | `extensions/lang.ts` | Picks the output language |
@@ -92,6 +94,7 @@ When QA starts, the current tool list is saved and the model sees only the two t
 
 ### 2.2 Diagnostics collection
 
+- The site's dialogs are answered at once, without the user: alert is accepted; confirm, prompt, and leave-page are dismissed, unless the action was called with `dialog: "accept"`, which covers one dialog and ends when the next operation starts. The type, text, and answer are added to the result and to `events.jsonl`. An open dialog freezes the page, so the harness's click does not return, and its own dialog tool waits for that click. The extension therefore keeps a separate CDP connection, attached only to the controlled tab after the tab and origin check, and closes it on pause or finish. If it cannot connect, QA goes on without it. When a tab is opened with `browser_new_tab`, a dialog shown while its first page loads can appear before the connection and is not handled.
 - After click, type, select, check, key, scroll, and drag, console messages (error and warn) and network requests are read automatically. If there are new errors or failed responses, their count is added to the action's result text. A failed collection does not count as a failed action.
 - The window runs from the previous collection to now, between 1 and 15 seconds. An error that appears late after an action is caught by the next collection.
 - Console signals keep the level and the first 120 characters of the message. Network signals keep the status, method, and host + path. Query and hash are dropped, and everything goes through `clean()`.
@@ -111,8 +114,12 @@ Outside a QA run, the model can see `browser_qa_start`. When the user gives an a
 ### 2.4 Automatic Chrome launch
 
 - After the user confirms, starting QA checks `/json/version` on `127.0.0.1:9222` (and on `BU_CDP_PORTS`). If something answers, that Chrome is used. If not, Chrome is launched with the `~/.chrome-pi-test` profile and given up to 15 seconds. On failure the run stays ready.
+- If port 9222 is held but does not answer `/json/version`, Chrome is not launched. After a wait of about 3 seconds for a Chrome that is still starting, the user is told what to do. Remote debugging turned on at `chrome://inspect` behaves this way; it is recognized by the port in the everyday Chrome's `DevToolsActivePort` file. Another port is not used instead, because the harness would still connect to the everyday Chrome first.
 - Run time is counted from when Chrome is ready. The launched Chrome is detached from Pi and is not closed when QA ends.
+- Before launching, Chrome's own popups are turned off in the test profile's `Default/Preferences`: the leaked-password warning, offers to save passwords, addresses, and cards, automatic sign-in, and translation. They are outside the page, so they do not appear in screenshots and cannot be closed over CDP, and the password warning blocks input to the page. Other settings are kept. A Chrome that is already running is not changed, because it overwrites this file when it closes. If this fails, Chrome is launched anyway.
 - If `BU_CDP_WS` is set, nothing is checked or launched. Resuming launches Chrome in the same way if none is running.
+- The harness makes a blank tab when it connects. The first `open` uses that tab; a new one is opened only if the current tab is not a blank tab of this harness session.
+- Once the new tab is open, the tab used by the previous run is closed, or, when a tab is lost in the same run, the earlier one. The tab of a finished run stays until then so that the user can look at it. Only tab IDs recorded by this extension are closed, and only while they are still on the tested origin. This uses a direct CDP connection, because a harness in a new Pi session does not close tabs of an earlier one. If it fails, it is tried again at the next `open`.
 - If the harness returns `not_connected` on the first `open`, `browser_setup` is called once and opening the tab is retried. The model does not see this.
 - The harness's saved browser profile is not used, and the harness does not ask for one. The harness skips both for a browser on another machine, so on the first page operation of a session `BU_CDP_WS` is set to the same Chrome written as `[::ffff:7f00:1]`, and put back when the operation ends. The harness's daemon makes the real connection and does not use this address; it is started first so that it does not inherit it. The saved selection itself is not changed.
 - This relies on harness 0.19.2 internals (`src/daemon/spawn.ts` and its loopback check). If it cannot be done, or the harness was already connected with a profile in this session, the harness behaves as usual; if it then fails on the profile, the run pauses and tells the user to clear the selection.
