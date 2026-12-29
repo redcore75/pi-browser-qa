@@ -1,0 +1,14 @@
+{
+  "mode": "web",
+  "name": "My test site",
+  "url": "http://localhost:3000/",
+  "profile": "task",
+  "durationMinutes": 15,
+  "maxActions": 80,
+  "maxRounds": 8,
+  "maxFailures": 3,
+  "objectives": [
+    { "title": "검색 결과 표시", "expected": "검색어를 입력하고 실행하면 결과 목록이나 결과 없음 안내가 표시된다" },
+    "회원가입 폼의 필수값 안내"
+  ]
+}

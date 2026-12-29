@@ -1,0 +1,48 @@
+{
+  "name": "pi-browser-qa",
+  "version": "0.1.0",
+  "description": "Bounded, persistent web game and website QA for Pi 1.12 and Chrome browser harness",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  },
+  "files": [
+    "extensions",
+    "skills",
+    "examples",
+    "tests",
+    "document",
+    "README.md",
+    "AGENTS.md",
+    "tsconfig.json"
+  ],
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:rpc": "python3 tests/rpc-integration.py",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "docs:check": "python3 -I document/tools/check_docs.py document",
+    "check": "npm run format:check && npm run typecheck && npm test && npm run docs:check"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@types/node": "^24.0.0",
+    "prettier": "^3.10.3",
+    "typebox": "1.3.27",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,401 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createExtension } from '../extensions/index.ts'
+import { Store } from '../extensions/core.ts'
+const names = [
+  'browser_new_tab',
+  'browser_current_tab',
+  'browser_switch_tab',
+  'browser_snapshot',
+  'browser_click',
+  'browser_press_key',
+  'browser_scroll',
+  'browser_screenshot',
+  'browser_console',
+  'browser_network_requests',
+  'browser_focus',
+  'browser_execute_js',
+  'browser_type',
+  'browser_select_option',
+  'browser_set_checked',
+  'browser_drag_and_drop',
+  'browser_setup',
+]
+function fixture() {
+  const cwd = mkdtempSync(join(tmpdir(), 'browser-qa-index-'))
+  const store = new Store(join(cwd, '.browser-qa'))
+  const events: Record<string, Function> = {},
+    commands: Record<string, any> = {},
+    tools: Record<string, any> = {}
+  let active = ['read', 'bash', ...names],
+    url = 'https://game.test/',
+    prompts: string[] = [],
+    calls: string[] = [],
+    args: Record<string, any> = {},
+    field = 'ok',
+    chrome: () => Promise<'existing' | 'launched'> = async () => 'existing',
+    connected = true
+  const notices: string[] = []
+  const pi: any = {
+    on: (n: string, f: Function) => (events[n] = f),
+    registerCommand: (n: string, d: any) => (commands[n] = d),
+    registerTool: (d: any) => (tools[d.name] = d),
+    getAllTools: () => [...names, ...Object.keys(tools)].map((name) => ({ name })),
+    getActiveTools: () => active.slice(),
+    setActiveTools: (a: string[]) => (active = a),
+    sendUserMessage: (s: string) => prompts.push(s),
+  }
+  createExtension(pi, () => chrome())
+  const ctx: any = {
+    cwd,
+    isIdle: () => true,
+    hasUI: false,
+    ui: { notify: (m: string) => notices.push(m) },
+    executeTool: async (n: string, _a: any) => {
+      calls.push(n)
+      args[n] = _a
+      if (n === 'browser_setup') connected = true
+      if (!connected)
+        return {
+          isError: true,
+          result: { content: [{ type: 'text', text: n + ' failed (not_connected): Browser harness not initialized' }] },
+        }
+      const d =
+        n === 'browser_current_tab'
+          ? { owned: true, targetId: 'test-tab', url }
+          : n === 'browser_new_tab'
+            ? { targetId: 'test-tab' }
+            : n === 'browser_console'
+              ? { records: [{ level: 'error', text: 'TypeError: reward is undefined' }] }
+              : n === 'browser_network_requests'
+                ? { requests: [{ url: 'https://game.test/api/reward?token=s3cr3t', method: 'POST', status: 500 }] }
+                : {}
+      return {
+        isError: false,
+        result: {
+          details: d,
+          content: [
+            {
+              type: 'text',
+              text:
+                n === 'browser_snapshot' ? '건설 병력 정찰' : n === 'browser_execute_js' ? JSON.stringify(field) : '',
+            },
+          ],
+        },
+      }
+    },
+  }
+  const command = async (n: string, a = '') => commands[n].handler(a, ctx)
+  const tool = async (n: string, p: any) => tools[n].execute('id', p, undefined, undefined, ctx)
+  const text = (r: any) => r.content[0].text as string
+  events.session_start({}, ctx)
+  return {
+    cwd,
+    store,
+    events,
+    commands,
+    tools,
+    ctx,
+    command,
+    tool,
+    prompts,
+    calls,
+    args,
+    setField: (k: string) => (field = k),
+    setChrome: (c: typeof chrome) => (chrome = c),
+    disconnect: () => (connected = false),
+    notices,
+    text,
+    active: () => active,
+    setUrl: (u: string) => (url = u),
+    cleanup: () => rmSync(cwd, { recursive: true, force: true }),
+  }
+}
+test('QA lifecycle, browser adapter, compaction, pause/resume and report', async () => {
+  const f = fixture()
+  try {
+    await f.command('bqa-setup', 'https://game.test/')
+    await f.command('bqa-start')
+    assert.equal(f.store.load()?.status, 'running')
+    assert.ok(f.prompts[0].includes('browser_qa_page'))
+    assert.ok(!f.active().includes('bash'))
+    assert.equal(f.events.tool_call({ toolName: 'bash' }).block, true)
+    await f.tool('browser_qa_page', { op: 'open' })
+    const obs = f.text(await f.tool('browser_qa_page', { op: 'observe' })).match(/관찰 ID: (\w+)/)![1]
+    assert.equal(f.store.load()?.genre, 'slg')
+    await f.tool('browser_qa_record', { op: 'case', id: 'Q1', result: 'pass', evidence: '관찰 ' + obs })
+    f.events.session_before_compact()
+    f.events.session_compact()
+    assert.equal(f.store.load()?.compactions, 1)
+    assert.match(f.events.context({ messages: [] }).messages[0].content, /Q1/)
+    assert.equal(f.events.agent_before_settle({ outcome: 'completed', entries: [] }).continue, true)
+    await f.command('bqa-pause')
+    assert.equal(f.store.load()?.status, 'paused')
+    assert.ok(f.active().includes('bash'))
+    await f.command('bqa-resume')
+    assert.equal(f.store.load()?.status, 'running')
+    assert.equal(f.store.load()?.cases[0].result, 'pass')
+    f.setUrl('https://external.test/')
+    await f.tool('browser_qa_page', { op: 'observe' })
+    assert.equal(f.store.load()?.status, 'paused')
+    f.events.agent_settled({})
+    assert.ok(!existsSync(join(f.store.root, 'active.lock')))
+    await f.command('bqa-stop')
+    assert.equal(f.store.load()?.status, 'completed')
+    assert.ok(existsSync(join(f.store.dir(f.store.load()!), 'report.md')))
+  } finally {
+    f.cleanup()
+  }
+})
+test('no-progress stops autonomous continuation', async () => {
+  const f = fixture()
+  try {
+    await f.command('bqa-setup', 'https://game.test/')
+    await f.command('bqa-start')
+    assert.equal(f.events.agent_before_settle({ outcome: 'completed', entries: [] }), undefined)
+    assert.equal(f.store.load()?.status, 'paused')
+    f.events.agent_settled({})
+    assert.ok(f.active().includes('bash'))
+  } finally {
+    f.cleanup()
+  }
+})
+async function running() {
+  const f = fixture()
+  await f.command('bqa-setup', 'https://game.test/')
+  await f.command('bqa-start')
+  await f.tool('browser_qa_page', { op: 'open' })
+  const obs = f.text(await f.tool('browser_qa_page', { op: 'observe' })).match(/관찰 ID: (\w+)/)![1]
+  return { f, obs }
+}
+const events = (f: any) =>
+  readFileSync(join(f.store.dir(f.store.load()!), 'events.jsonl'), 'utf8')
+    .trim()
+    .split('\n')
+    .map((l) => JSON.parse(l))
+test('pass/fail need a reference from this run; blocked needs only a reason', async () => {
+  const { f, obs } = await running()
+  try {
+    assert.match(
+      f.text(await f.tool('browser_qa_record', { op: 'case', id: 'Q1', result: 'pass', evidence: '화면에서 확인함' })),
+      /QA 기록 오류/,
+    )
+    assert.equal(f.store.load()?.cases[0].result, 'pending')
+    await f.tool('browser_qa_record', { op: 'case', id: 'Q1', result: 'pass', evidence: obs, actual: '첫 화면 표시' })
+    await f.tool('browser_qa_record', { op: 'case', id: 'Q1', result: 'fail', evidence: obs })
+    await f.tool('browser_qa_record', { op: 'case', id: 'Q2', result: 'blocked', evidence: '로그인 필요' })
+    const s = f.store.load()!
+    assert.equal(s.cases[0].result, 'fail')
+    assert.equal(s.cases[1].result, 'blocked')
+    const changes = events(f).filter((e) => e.kind === 'case')
+    assert.deepEqual(
+      changes.map((e) => [e.id, e.from, e.to]),
+      [
+        ['Q1', 'pending', 'pass'],
+        ['Q1', 'pass', 'fail'],
+        ['Q2', 'pending', 'blocked'],
+      ],
+    )
+    assert.equal(changes[0].actual, '첫 화면 표시')
+  } finally {
+    f.cleanup()
+  }
+})
+test('screenshot path counts as a reference', async () => {
+  const f = fixture()
+  try {
+    f.ctx.executeTool = ((orig) => async (n: string, a: any) =>
+      n === 'browser_screenshot'
+        ? {
+            isError: false,
+            result: { details: {}, content: [{ type: 'image', mimeType: 'image/jpeg', data: 'AAAA' }] },
+          }
+        : orig(n, a))(f.ctx.executeTool)
+    await f.command('bqa-setup', 'https://game.test/')
+    await f.command('bqa-start')
+    await f.tool('browser_qa_page', { op: 'open' })
+    const shot = f.text(await f.tool('browser_qa_page', { op: 'screenshot' })).match(/screenshots\/\S+/)![0]
+    await f.tool('browser_qa_record', { op: 'case', id: 'Q1', result: 'pass', evidence: shot })
+    assert.equal(f.store.load()?.cases[0].result, 'pass')
+  } finally {
+    f.cleanup()
+  }
+})
+test('bugs need a reference, duplicates are refused, repro counts confirmations', async () => {
+  const { f, obs } = await running()
+  try {
+    const bug = {
+      op: 'bug',
+      title: '보상 미지급',
+      severity: 'high',
+      steps: '수령 클릭',
+      expected: '지급',
+      actual: '없음',
+    }
+    assert.match(f.text(await f.tool('browser_qa_record', { ...bug, evidence: '봤음' })), /QA 기록 오류/)
+    await f.tool('browser_qa_record', { ...bug, evidence: obs })
+    assert.match(f.text(await f.tool('browser_qa_record', { ...bug, title: ' 보상  미지급 ', evidence: obs })), /B1/)
+    assert.equal(f.store.load()?.bugs.length, 1)
+    assert.match(
+      f.text(await f.tool('browser_qa_record', { op: 'repro', id: 'B1', evidence: '다시 봄' })),
+      /QA 기록 오류/,
+    )
+    await f.tool('browser_qa_record', { op: 'repro', id: 'B1', evidence: obs })
+    assert.equal(f.store.load()?.bugs[0].reproduced, 1)
+  } finally {
+    f.cleanup()
+  }
+})
+test('actions collect diagnostics automatically with message and path, without query', async () => {
+  const { f } = await running()
+  try {
+    const out = f.text(await f.tool('browser_qa_page', { op: 'click', ref: 'e1' }))
+    assert.ok(f.calls.includes('browser_console'))
+    assert.match(out, /콘솔 error/)
+    const sig = f.store.load()!.signals.map((x) => x.kind + ' ' + x.value)
+    assert.ok(sig.some((x) => x.includes('TypeError: reward is undefined')))
+    assert.ok(sig.some((x) => x.includes('500 POST game.test/api/reward')))
+    assert.ok(!JSON.stringify(f.store.load()).includes('s3cr3t'))
+  } finally {
+    f.cleanup()
+  }
+})
+test('regression setup carries previous failures of the same origin', async () => {
+  const { f, obs } = await running()
+  try {
+    await f.tool('browser_qa_record', { op: 'case', id: 'Q3', result: 'fail', evidence: obs })
+    await f.command('bqa-stop')
+    writeFileSync(join(f.cwd, 'reg.json'), JSON.stringify({ url: 'https://game.test/', profile: 'regression' }))
+    await f.command('bqa-setup', 'reg.json')
+    const s = f.store.load()!
+    assert.equal(s.config.profile, 'regression')
+    assert.ok(s.cases.some((c) => c.title === '회귀: 핵심 플레이 루프'))
+  } finally {
+    f.cleanup()
+  }
+})
+test('type refuses sensitive fields and never stores typed text', async () => {
+  const { f } = await running()
+  try {
+    f.setField('sensitive')
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'type', ref: 'e3', text: 'hunter2' })), /QA 오류/)
+    assert.ok(!f.calls.includes('browser_type'))
+    f.setField('ok')
+    await f.tool('browser_qa_page', { op: 'type', ref: 'e3', text: '용사' })
+    assert.deepEqual(f.args.browser_focus, { ref: 'e3' })
+    assert.deepEqual(f.args.browser_type, { ref: 'e3', text: '용사' })
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'type', text: '용사' })), /QA 오류/)
+    const log = readFileSync(join(f.store.dir(f.store.load()!), 'events.jsonl'), 'utf8')
+    assert.ok(!log.includes('용사') && !log.includes('hunter2'))
+    assert.ok(!JSON.stringify(f.store.load()).includes('용사'))
+  } finally {
+    f.cleanup()
+  }
+})
+test('drag, select and check map to harness tools', async () => {
+  const { f } = await running()
+  try {
+    await f.tool('browser_qa_page', { op: 'drag', x: 10, y: 20, toX: 300, toY: 40 })
+    assert.deepEqual(f.args.browser_drag_and_drop, { startX: 10, startY: 20, endX: 300, endY: 40 })
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'drag', x: 10, y: 20 })), /QA 오류/)
+    await f.tool('browser_qa_page', { op: 'select', ref: 'e4', option: '어려움' })
+    assert.deepEqual(f.args.browser_select_option, { ref: 'e4', label: '어려움' })
+    await f.tool('browser_qa_page', { op: 'check', ref: 'e5', checked: true })
+    assert.deepEqual(f.args.browser_set_checked, { ref: 'e5', checked: true })
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'check', ref: 'e5' })), /QA 오류/)
+  } finally {
+    f.cleanup()
+  }
+})
+test('web mode skips genre detection and uses web wording', async () => {
+  const f = fixture()
+  try {
+    writeFileSync(join(f.cwd, 'web.json'), JSON.stringify({ url: 'https://game.test/', mode: 'web' }))
+    await f.command('bqa-setup', 'web.json')
+    await f.command('bqa-start')
+    assert.match(f.prompts[0], /웹 QA/)
+    assert.doesNotMatch(f.prompts[0], /웹게임/)
+    await f.tool('browser_qa_page', { op: 'open' })
+    await f.tool('browser_qa_page', { op: 'observe' })
+    const s = f.store.load()!
+    assert.equal(s.genre, 'unknown')
+    assert.ok(s.cases.some((c) => c.title === '입력 검증'))
+    assert.match(
+      f.text(await f.tool('browser_qa_record', { op: 'genre', genre: 'slg', evidence: 'x' })),
+      /QA 기록 오류/,
+    )
+  } finally {
+    f.cleanup()
+  }
+})
+test('start brings Chrome up first and stays ready when that fails', async () => {
+  const f = fixture()
+  try {
+    await f.command('bqa-setup', 'https://game.test/')
+    f.setChrome(async () => {
+      throw Error('Chrome을 찾지 못했습니다')
+    })
+    await f.command('bqa-start')
+    assert.equal(f.store.load()?.status, 'ready')
+    assert.equal(f.prompts.length, 0)
+    assert.match(f.notices.at(-1)!, /Chrome을 찾지 못했습니다/)
+    assert.ok(!existsSync(join(f.cwd, '.browser-qa', 'active.lock')))
+    f.setChrome(async () => 'launched')
+    await f.command('bqa-start')
+    assert.equal(f.store.load()?.status, 'running')
+    assert.ok(f.notices.some((n) => n.includes('테스트용 Chrome')))
+  } finally {
+    f.cleanup()
+  }
+})
+test('a pause while Chrome is starting cancels the start', async () => {
+  const f = fixture()
+  try {
+    await f.command('bqa-setup', 'https://game.test/')
+    f.setChrome(async () => {
+      await f.command('bqa-pause')
+      return 'launched'
+    })
+    await f.command('bqa-start')
+    assert.equal(f.store.load()?.status, 'paused')
+    assert.equal(f.prompts.length, 0)
+    assert.ok(f.active().includes('bash'))
+  } finally {
+    f.cleanup()
+  }
+})
+test('resume with a saved tab does not launch a new Chrome', async () => {
+  const f = fixture()
+  try {
+    let launches = 0
+    f.setChrome(async () => {
+      launches++
+      return 'existing'
+    })
+    await f.command('bqa-setup', 'https://game.test/')
+    await f.command('bqa-start')
+    await f.tool('browser_qa_page', { op: 'open' })
+    await f.command('bqa-pause')
+    await f.command('bqa-resume')
+    assert.equal(f.store.load()?.status, 'running')
+    assert.equal(launches, 1)
+  } finally {
+    f.cleanup()
+  }
+})
+test('open connects the harness once when it is not connected yet', async () => {
+  const f = fixture()
+  try {
+    await f.command('bqa-setup', 'https://game.test/')
+    await f.command('bqa-start')
+    f.disconnect()
+    await f.tool('browser_qa_page', { op: 'open' })
+    assert.deepEqual(f.calls, ['browser_new_tab', 'browser_setup', 'browser_new_tab', 'browser_current_tab'])
+    assert.equal(f.store.load()?.targetId, 'test-tab')
+  } finally {
+    f.cleanup()
+  }
+})
