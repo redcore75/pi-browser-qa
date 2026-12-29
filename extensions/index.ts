@@ -1,4 +1,9 @@
-import type { ExtensionAPI, ExtensionCommandContext, ExtensionToolContext } from '@earendil-works/pi-coding-agent'
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
+  ExtensionContext,
+  ExtensionToolContext,
+} from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
 import { join, resolve } from 'node:path'
 import { readFileSync, mkdirSync, writeFileSync, openSync, closeSync, unlinkSync, existsSync } from 'node:fs'
@@ -15,6 +20,7 @@ import {
   hasRef,
   remember,
   pathOf,
+  type Config,
   type State,
   type Result,
 } from './core.ts'
@@ -62,6 +68,8 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
   let savedTools: string[] | null = null
   let lock: string | null = null
   let busy = false
+  // 문장 요청으로 승인받은 설정. 에이전트가 멈추면 시작한다.
+  let requested: Config | null = null
   let lastProgress = ''
   let lastCollect = 0
   const save = () => {
@@ -126,10 +134,10 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
         ])
       : ''
   const context = () => JSON.stringify(summary(state!))
-  function notify(ctx: ExtensionCommandContext, msg: string) {
+  function notify(ctx: ExtensionContext, msg: string) {
     ctx.ui.notify(msg, 'info')
   }
-  async function start(ctx: ExtensionCommandContext, resume: boolean) {
+  async function start(ctx: ExtensionContext, resume: boolean, confirmed = false) {
     if (!ctx.isIdle()) throw Error('Pi가 유휴 상태일 때 실행하세요')
     if (lock) throw Error('현재 QA 실행 중')
     acquire()
@@ -143,6 +151,7 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
       if (missing.length) throw Error('하네스 도구 누락: ' + missing.join(', ') + '; 설치 후 /browser-setup')
       if (resume && budget(state)) throw Error('기존 실행의 예산이 종료되었습니다. /bqa-setup으로 새 실행을 만드세요.')
       if (
+        !confirmed &&
         ctx.hasUI &&
         !(await ctx.ui.confirm('웹 QA 시작', state.config.url + ' / 승인된 테스트 계정, 결제 금지. 맞습니까?'))
       ) {
@@ -197,29 +206,33 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
     store = new Store(join(ctx.cwd, '.browser-qa'))
     state = store.load()
   })
-  cmd('bqa-setup', '/bqa-setup [config JSON 파일 또는 URL]', (args, ctx) => {
-    if (lock) throw Error('먼저 /bqa-stop')
+  function setup(c: Config, basic = true) {
     acquire()
     try {
-      const arg = args.trim()
-      const raw =
-        arg.startsWith('http://') || arg.startsWith('https://')
-          ? { url: arg }
-          : JSON.parse(readFileSync(resolve(ctx.cwd, arg || 'browser-qa.json'), 'utf8'))
-      state = newState(config(raw), store.load())
+      state = newState(c, store.load(), basic)
       store.save(state, true)
       store.event(state, 'setup')
-      const ignored = ignoredKeys(raw)
-      notify(
-        ctx,
-        '설정 완료: ' +
-          state.config.name +
-          ' / /bqa-start' +
-          (ignored.length ? '\n더는 쓰지 않는 설정이라 무시함: ' + ignored.join(', ') : ''),
-      )
+      return state
     } finally {
       release()
     }
+  }
+  cmd('bqa-setup', '/bqa-setup [config JSON 파일 또는 URL]', (args, ctx) => {
+    if (lock) throw Error('먼저 /bqa-stop')
+    const arg = args.trim()
+    const raw =
+      arg.startsWith('http://') || arg.startsWith('https://')
+        ? { url: arg }
+        : JSON.parse(readFileSync(resolve(ctx.cwd, arg || 'browser-qa.json'), 'utf8'))
+    const s = setup(config(raw))
+    const ignored = ignoredKeys(raw)
+    notify(
+      ctx,
+      '설정 완료: ' +
+        s.config.name +
+        ' / /bqa-start' +
+        (ignored.length ? '\n더는 쓰지 않는 설정이라 무시함: ' + ignored.join(', ') : ''),
+    )
   })
   cmd('bqa-start', '새 QA 실행 시작', async (_, ctx) => start(ctx, false))
   cmd('bqa-resume', '저장된 실행 재개 (기존 제한 유지)', async (_, ctx) => start(ctx, true))
@@ -256,6 +269,7 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
     notify(ctx, store.report(state))
   })
   pi.on('tool_call', (e) => {
+    if (requested) return { block: true, reason: 'QA 시작 대기 중', terminate: true }
     if (!lock || !savedTools) return
     if (!state || state.status !== 'running') return { block: true, reason: 'QA 종료/일시중지', terminate: true }
     const why = budget(state)
@@ -343,13 +357,25 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
       continue: true,
     }
   })
-  pi.on('agent_settled', (e) => {
+  pi.on('agent_settled', async (e, ctx) => {
     if (lock) {
       if (state?.status === 'running') finish('paused', e.aborted ? '사용자 중단' : '실행 종료; 명시적 재개 필요')
       restore()
+      if (state) notify(ctx, 'QA ' + state.status + ': ' + state.reason + '\n보고서: ' + store.report(state))
+    }
+    if (!requested) return
+    const c = requested
+    requested = null
+    if (e.aborted) return
+    try {
+      setup(c, !c.objectives.length)
+      await start(ctx, false, true)
+    } catch (err) {
+      ctx.ui.notify(clean((err as Error).message, 350), 'error')
     }
   })
   pi.on('session_shutdown', () => {
+    requested = null
     if (lock) {
       if (state?.status === 'running') finish('paused', '세션 종료')
       restore()
@@ -393,6 +419,49 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
       coverage: 'bounded sample since last collection',
     }
   }
+  pi.registerTool({
+    name: 'browser_qa_start',
+    label: 'Browser QA start',
+    description:
+      'Start a recorded QA run on a website or web game when the user asks to test, check or QA a URL. Pass the URL from the user message and one goal per thing to verify. The user confirms, then QA starts after this response. Do not call it for ordinary browsing or questions.',
+    promptSnippet: 'Start website QA (testing with recorded results and a report) from a user request',
+    promptGuidelines: [
+      '사용자가 URL 을 주고 테스트 · 확인 · QA 를 요청하면 다른 browser_* 도구로 직접 조작하지 말고 browser_qa_start 를 호출한다. URL 이 없으면 먼저 묻는다.',
+    ],
+    exposure: 'model-only',
+    executionMode: 'sequential',
+    parameters: Type.Object({
+      url: Type.String({ maxLength: 500, description: 'Start URL without query or hash' }),
+      goals: Type.Optional(
+        Type.Array(
+          Type.Object({
+            title: Type.String({ maxLength: 200, description: 'What to do, in the user language' }),
+            expected: Type.String({ maxLength: 300, description: 'Visible result that means pass' }),
+          }),
+          { maxItems: 12, description: 'Only what the user asked for. Omit to run the basic checks.' },
+        ),
+      ),
+    }),
+    async execute(_id, p, _signal, _up, ctx) {
+      try {
+        if (lock) throw Error('이미 QA 실행 중')
+        const c = config({ url: p.url, objectives: p.goals })
+        if (!ctx.hasUI) throw Error('확인 창을 띄울 수 없음. 사용자가 /bqa-setup 과 /bqa-start 로 시작해야 한다')
+        const goals = c.objectives.length
+          ? c.objectives.map((g) => '- ' + g.title + ' → ' + g.expected).join('\n')
+          : '- 기본 점검 항목'
+        const yes = await ctx.ui.confirm(
+          '웹 QA 시작',
+          c.url + '\n' + goals + '\n승인된 테스트 대상, 결제 금지. 시작할까요?',
+        )
+        if (!yes) return textResult('사용자가 시작을 거절함. 다시 호출하지 말고 무엇을 바꿀지 물어라.')
+        requested = c
+        return { ...textResult('승인됨. 이 응답이 끝나면 QA 가 시작된다.'), terminate: true }
+      } catch (e) {
+        return textResult('QA 시작 오류: ' + clean((e as Error).message, 300))
+      }
+    },
+  })
   // Keep raw browser tools callable via nested API, but not visible to the model during QA.
   pi.registerTool({
     name: own[0],

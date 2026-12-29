@@ -118,9 +118,10 @@ const basePlan = [
   g('입력 검증', '필수값을 비우거나 형식이 틀린 값을 넣으면 오류 안내가 표시된다. 입력칸이 없으면 skipped'),
   g('UI 오류 확인', '조작하는 동안 콘솔 error · 4xx/5xx 응답 · 깨지거나 겹친 UI 가 없다'),
 ]
-export function plan(objectives: Goal[], carried: Goal[] = []): Case[] {
+/** basic 이 false 면 기본 항목 없이 목표만 테스트한다. */
+export function plan(objectives: Goal[], carried: Goal[] = [], basic = true): Case[] {
   const seen = new Set<string>()
-  return [...basePlan, ...objectives, ...carried]
+  return [...(basic ? basePlan : []), ...objectives, ...carried]
     .filter((x) => !seen.has(x.title) && seen.add(x.title))
     .map((x, i) => ({
       id: 'Q' + (i + 1),
@@ -168,7 +169,7 @@ export function normalize(s: State): State {
   for (const b of s.bugs) b.reproduced ??= 0
   return s
 }
-export function newState(c: Config, prev: State | null = null): State {
+export function newState(c: Config, prev: State | null = null, basic = true): State {
   const carried = c.regression && prev && sameOrigin(prev.config.url, c.url) ? regressionSeeds(normalize(prev)) : []
   return {
     id: randomUUID(),
@@ -179,7 +180,7 @@ export function newState(c: Config, prev: State | null = null): State {
     deadline: null,
     updatedAt: new Date().toISOString(),
     targetId: null,
-    cases: plan(c.objectives, carried),
+    cases: plan(c.objectives, carried, basic),
     bugs: [],
     actions: 0,
     failures: 0,

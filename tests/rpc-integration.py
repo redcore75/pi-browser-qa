@@ -3,12 +3,15 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 r=Path(__file__).resolve().parent.parent
 steps=[("browser_qa_page",{"op":"open"}),("browser_qa_page",{"op":"observe"}),("browser_qa_record",{"op":"case","id":"Q1","result":"pass","evidence":"mock observation "+hashlib.sha256("건설 병력 정찰".encode()).hexdigest()[:12]}),("browser_qa_record",{"op":"pause","note":"mock test done"})]
+# 두 번째 요청: 문장으로 부탁하면 모델이 browser_qa_start 를 부르고, 확인 뒤 QA 가 시작된다.
+ASK=len(steps)+1
+steps+=[None,("browser_qa_start",{"url":"https://example.test/","goals":[{"title":"문장 요청 확인","expected":"첫 화면이 표시된다"}]}),*steps]
 requests=[]
 class Server(BaseHTTPRequestHandler):
  def do_POST(self):
   body=json.loads(self.rfile.read(int(self.headers['Content-Length']))); names=[t['function']['name'] for t in body.get('tools',[])]; print('Model-visible tools',names,flush=True); requests.append(names)
   idx=len(requests)-1
-  if idx<len(steps):
+  if idx<len(steps) and steps[idx]:
    name,args=steps[idx];delta={"role":"assistant","tool_calls":[{"index":0,"id":f"call_{idx}","type":"function","function":{"name":name,"arguments":json.dumps(args)}}]};reason="tool_calls"
   else:delta={"role":"assistant","content":"done"};reason="stop"
   self.send_response(200);self.send_header('Content-Type','text/event-stream');self.end_headers()
@@ -43,7 +46,18 @@ with tempfile.TemporaryDirectory(prefix='pi-browser-qa-rpc-') as temp:
    if x.get("type")=="agent_settled":break
   s=json.loads((project/'.browser-qa/current.json').read_text());s=json.loads((project/'.browser-qa/runs'/s['id']/'state.json').read_text());print("FINAL",s['status'],s['reason'],s['cases'][0],flush=True)
   assert s['status']=='paused' and s['cases'][0]['result']=='pass'
-  assert all(set(names)=={"browser_qa_page","browser_qa_record"} for names in requests)
+  first=s['id'];confirms=0;settled=0
+  send({"id":"ask","type":"prompt","message":"https://example.test/ 첫 화면이 나오는지 테스트해줘"})
+  while settled<2:
+   x=json.loads(q.get(timeout=20))
+   if x.get("type")=="extension_ui_request" and x.get("method")=="confirm":
+    confirms+=1;print("UI confirm",x.get("message"),flush=True);send({"type":"extension_ui_response","id":x["id"],"confirmed":True})
+   if x.get("type")=="agent_settled":settled+=1
+  s=json.loads((project/'.browser-qa/current.json').read_text());s=json.loads((project/'.browser-qa/runs'/s['id']/'state.json').read_text());print("ASK FINAL",s['status'],s['reason'],s['cases'],flush=True)
+  assert s['id']!=first and confirms==1
+  assert s['status']=='paused' and [(c['title'],c['result']) for c in s['cases']]==[("문장 요청 확인","pass")]
+  assert "browser_qa_start" in requests[ASK]
+  assert all(set(names)=={"browser_qa_page","browser_qa_record"} for i,names in enumerate(requests) if i not in (ASK,))
   print("ACTUAL PI NESTED TOOL TEST PASS")
  finally:
   p.terminate();p.wait(timeout=10);print(p.stderr.read()[:2000])

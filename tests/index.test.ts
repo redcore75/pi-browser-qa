@@ -140,7 +140,7 @@ test('QA lifecycle, browser adapter, compaction, pause/resume and report', async
     f.setUrl('https://external.test/')
     await f.tool('browser_qa_page', { op: 'observe' })
     assert.equal(f.store.load()?.status, 'paused')
-    f.events.agent_settled({})
+    f.events.agent_settled({}, f.ctx)
     assert.ok(!existsSync(join(f.store.root, 'active.lock')))
     await f.command('bqa-stop')
     assert.equal(f.store.load()?.status, 'completed')
@@ -156,7 +156,7 @@ test('no-progress stops autonomous continuation', async () => {
     await f.command('bqa-start')
     assert.equal(f.events.agent_before_settle({ outcome: 'completed', entries: [] }), undefined)
     assert.equal(f.store.load()?.status, 'paused')
-    f.events.agent_settled({})
+    f.events.agent_settled({}, f.ctx)
     assert.ok(f.active().includes('bash'))
   } finally {
     f.cleanup()
@@ -389,6 +389,92 @@ test('setup accepts an old config file and says which settings it ignored', asyn
     await f.command('bqa-start')
     assert.match(f.prompts[0], /^웹 QA/)
     assert.match(f.prompts[0], /다른 이용자/)
+  } finally {
+    f.cleanup()
+  }
+})
+const ask = {
+  url: 'https://game.test/',
+  goals: [{ title: '날씨 검색', expected: '관련 결과가 표시된다' }],
+}
+function withConfirm(answer: boolean) {
+  const f = fixture()
+  const asked: string[] = []
+  f.ctx.hasUI = true
+  f.ctx.ui.confirm = async (_t: string, m: string) => {
+    asked.push(m)
+    return answer
+  }
+  return { f, asked }
+}
+test('a sentence request starts QA after one confirmation, once the agent settles', async () => {
+  const { f, asked } = withConfirm(true)
+  try {
+    const r = await f.tool('browser_qa_start', ask)
+    assert.equal(r.terminate, true)
+    assert.equal(asked.length, 1)
+    assert.match(asked[0], /https:\/\/game\.test\//)
+    assert.match(asked[0], /날씨 검색/)
+    assert.equal(f.store.load(), null)
+    assert.equal(f.events.tool_call({ toolName: 'browser_click' }).block, true)
+    await f.events.agent_settled({ aborted: false }, f.ctx)
+    const s = f.store.load()!
+    assert.equal(s.status, 'running')
+    assert.deepEqual(
+      s.cases.map((c) => c.title),
+      ['날씨 검색'],
+    )
+    assert.equal(asked.length, 1)
+    assert.equal(f.prompts.length, 1)
+    assert.ok(!f.active().includes('browser_qa_start'))
+  } finally {
+    f.cleanup()
+  }
+})
+test('a request without goals uses the basic plan', async () => {
+  const { f } = withConfirm(true)
+  try {
+    await f.tool('browser_qa_start', { url: 'https://game.test/' })
+    await f.events.agent_settled({ aborted: false }, f.ctx)
+    assert.equal(f.store.load()?.cases.length, 5)
+  } finally {
+    f.cleanup()
+  }
+})
+test('a request does not start when refused, without a UI, aborted, or invalid', async () => {
+  const no = withConfirm(false)
+  const headless = fixture()
+  const aborted = withConfirm(true)
+  try {
+    assert.match(no.f.text(await no.f.tool('browser_qa_start', ask)), /거절/)
+    await no.f.events.agent_settled({ aborted: false }, no.f.ctx)
+    assert.equal(no.f.store.load(), null)
+    assert.equal(no.f.events.tool_call({ toolName: 'bash' }), undefined)
+
+    assert.match(headless.text(await headless.tool('browser_qa_start', ask)), /\/bqa-start/)
+    await headless.events.agent_settled({ aborted: false }, headless.ctx)
+    assert.equal(headless.store.load(), null)
+
+    await aborted.f.tool('browser_qa_start', ask)
+    await aborted.f.events.agent_settled({ aborted: true }, aborted.f.ctx)
+    assert.equal(aborted.f.store.load(), null)
+    assert.equal(aborted.f.events.tool_call({ toolName: 'bash' }), undefined)
+
+    const bad = await aborted.f.tool('browser_qa_start', { url: 'https://game.test/?q=1' })
+    assert.match(aborted.f.text(bad), /query/)
+    assert.equal(aborted.asked.length, 1)
+  } finally {
+    no.f.cleanup()
+    headless.cleanup()
+    aborted.f.cleanup()
+  }
+})
+test('a running QA refuses another request', async () => {
+  const { f } = await running()
+  try {
+    f.ctx.hasUI = true
+    f.ctx.ui.confirm = async () => true
+    assert.match(f.text(await f.tool('browser_qa_start', ask)), /실행 중/)
   } finally {
     f.cleanup()
   }
