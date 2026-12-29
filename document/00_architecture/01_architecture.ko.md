@@ -51,7 +51,7 @@
 | 메시지 customType | `browser-qa-<용도>` | `browser-qa-checkpoint` · `browser-qa-recovery` |
 | 실행 기록 · 기본 설정 | 이름공간 그대로 | `.browser-qa/` · `browser-qa.json` |
 | 예제 설정 | `<대상>.json` | `generic` · `google-search` |
-| 테스트 | `<원본 파일>.test.ts` | `chrome.test.ts` · `dialogs.test.ts` 등. `core.test.ts` 는 `config.ts` · `plan.ts` · `store.ts` · `report.ts` 도 다루고, `index.test.ts` 는 조립한 확장(세션 · 명령 · 이벤트 · 도구)을 다룬다 |
+| 테스트 | `<원본 파일>.test.ts` | `chrome.test.ts` · `dialogs.test.ts` 등. `core.test.ts` 는 `config.ts` · `plan.ts` · `store.ts` · `report.ts` 도 다루고, 조립한 확장이 필요한 테스트는 `tests/fixtures/extension.ts` 의 모의 Pi · 하네스를 함께 쓴다 |
 
 하네스는 `/browser-<동사>` 명령과 `browser_<동작>` 도구를 쓴다. Pi 1.12.0 · pi-browser-harness 0.19.2 에는 `bqa` · `browser-qa` · `browser_qa` 로 시작하는 이름이 없어 겹치지 않는다. 새 이름을 더할 때도 이 규칙을 따른다.
 

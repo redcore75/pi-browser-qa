@@ -51,7 +51,7 @@ Every identifier starts with the namespace `browser-qa`, and separators follow t
 | Message customType | `browser-qa-<purpose>` | `browser-qa-checkpoint`, `browser-qa-recovery` |
 | Run records and default settings | The namespace itself | `.browser-qa/`, `browser-qa.json` |
 | Example settings | `<target>.json` | `generic`, `google-search` |
-| Tests | `<source file>.test.ts` | `chrome.test.ts`, `dialogs.test.ts`, and so on. `core.test.ts` also covers `config.ts`, `plan.ts`, `store.ts`, and `report.ts`; `index.test.ts` covers the assembled extension (session, commands, events, tools) |
+| Tests | `<source file>.test.ts` | `chrome.test.ts`, `dialogs.test.ts`, and so on. `core.test.ts` also covers `config.ts`, `plan.ts`, `store.ts`, and `report.ts`; tests that need the assembled extension share the mock Pi and harness in `tests/fixtures/extension.ts` |
 
 The harness uses `/browser-<verb>` commands and `browser_<action>` tools. Pi 1.12.0 and pi-browser-harness 0.19.2 have no names starting with `bqa`, `browser-qa`, or `browser_qa`, so nothing collides. Follow these rules when adding a name.
 
