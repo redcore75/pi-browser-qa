@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { closeTabs } from '../extensions/tabs.ts'
+import { closeTabs, hasTab } from '../extensions/tabs.ts'
 import type { Socket } from '../extensions/dialogs.ts'
 
 function fake(targets: object[] | null) {
@@ -70,4 +70,16 @@ test('finding Chrome slowly does not leave a connection open', async () => {
   assert.equal(opened, 1)
   assert.equal(f.closed(), 1)
   assert.equal(await closeTabs([{ id: 'old', url }], async () => null), false)
+})
+test('a tab is looked up in the test Chrome; no answer means unknown, not missing', async () => {
+  const f = fake([{ targetId: 'here', type: 'page', url }])
+  assert.equal(await hasTab('here', () => f.socket), true)
+  assert.equal(f.closed(), 1)
+  assert.equal(await hasTab('elsewhere', () => fake([]).socket), false)
+  assert.equal(await hasTab('here', () => fake(null).socket, 10), undefined)
+  assert.equal(await hasTab('here', async () => null), undefined)
+  const refused = () => {
+    throw Error('refused')
+  }
+  assert.equal(await hasTab('here', refused), undefined)
 })

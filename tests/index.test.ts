@@ -45,7 +45,8 @@ function fixture() {
     connected = true,
     bypass: () => Promise<(() => void) | null> = async () => null,
     watch: WatchDialogs = async () => null,
-    closeOld: (tabs: OldTab[]) => Promise<boolean> = async () => true
+    closeOld: (tabs: OldTab[]) => Promise<boolean> = async () => true,
+    inChrome: (id: string) => Promise<boolean | undefined> = async () => true
   const notices: string[] = []
   const pi: any = {
     on: (n: string, f: Function) => (events[n] = f),
@@ -62,6 +63,7 @@ function fixture() {
     () => bypass(),
     (...a) => watch(...a),
     (tabs) => closeOld(tabs),
+    (id) => inChrome(id),
   )
   const ctx: any = {
     cwd,
@@ -123,6 +125,7 @@ function fixture() {
     setBypass: (b: typeof bypass) => (bypass = b),
     setWatch: (w: WatchDialogs) => (watch = w),
     setCloseOld: (c: typeof closeOld) => (closeOld = c),
+    setInChrome: (c: typeof inChrome) => (inChrome = c),
     disconnect: () => (connected = false),
     notices,
     text,
@@ -983,6 +986,45 @@ test('the tab of the previous run is closed once the new one is open', async () 
     await f.tool('browser_qa_page', { op: 'open' })
     assert.equal(asked.length, 2)
     assert.equal(f.store.load()?.targetId, 'tab-2')
+  } finally {
+    f.cleanup()
+  }
+})
+test('a harness connected to another Chrome pauses QA before the site is opened there', async () => {
+  const f = fixture()
+  try {
+    let bypasses = 0
+    f.setBypass(async () => {
+      bypasses++
+      return () => {}
+    })
+    f.setInChrome(async () => false)
+    await f.command('bqa-setup', 'https://game.test/')
+    await f.command('bqa-start')
+    const r = await f.tool('browser_qa_page', { op: 'open' })
+    assert.match(f.text(r), /another Chrome/)
+    assert.equal(f.store.load()!.status, 'paused')
+    assert.ok(!f.calls.includes('browser_new_tab') && !f.calls.includes('browser_navigate'))
+    assert.ok(!f.store.load()!.targetId)
+    // 데몬을 끝낸 뒤 재개하면 데몬을 다시 띄워 준다.
+    await f.events.agent_settled({ aborted: false }, f.ctx)
+    f.setInChrome(async () => true)
+    await f.command('bqa-resume')
+    await f.tool('browser_qa_page', { op: 'open' })
+    assert.equal(bypasses, 2)
+    assert.equal(f.store.load()!.targetId, 'test-tab')
+  } finally {
+    f.cleanup()
+  }
+})
+test('not being able to tell which Chrome is connected does not stop QA', async () => {
+  const f = fixture()
+  try {
+    f.setInChrome(async () => undefined)
+    await f.command('bqa-setup', 'https://game.test/')
+    await f.command('bqa-start')
+    await f.tool('browser_qa_page', { op: 'open' })
+    assert.equal(f.store.load()!.status, 'running')
   } finally {
     f.cleanup()
   }

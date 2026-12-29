@@ -27,7 +27,7 @@ import {
 import { ensureChrome } from './chrome.ts'
 import { bypassProfile } from './harness.ts'
 import { watchDialogs, type Dialog, type WatchDialogs, type Watcher } from './dialogs.ts'
-import { closeTabs, type OldTab } from './tabs.ts'
+import { closeTabs, hasTab, type OldTab } from './tabs.ts'
 import { t } from './lang.ts'
 import { MARK_ID, markTab, unmarkTab } from './tab-mark.ts'
 
@@ -76,6 +76,7 @@ export function createExtension(
   bypass: (harness: string | undefined) => Promise<(() => void) | null> = bypassProfile,
   watch: WatchDialogs = watchDialogs,
   closeOld: (tabs: OldTab[]) => Promise<boolean> = closeTabs,
+  inChrome: (targetId: string) => Promise<boolean | undefined> = hasTab,
 ) {
   // 하네스는 한 번 연결하면 프로필을 쓸지 다시 정하지 않으므로 세션에서 한 번만 하면 된다.
   let bypassed = false
@@ -804,10 +805,27 @@ export function createExtension(
                   'QA is paused: the browser profile saved in the harness is not in the test Chrome. Do not ask the user to open that profile. Tell the user to run /browser-profile, choose Clear selection, then enter /bqa-resume.',
                 )
               })
+          // 데몬은 Pi 세션끼리 함께 쓰므로 이미 다른 Chrome 에 연결돼 있을 수 있다.
+          const sameChrome = async (id: unknown) => {
+            if (typeof id !== 'string' || (await inChrome(id)) !== false) return
+            // 데몬을 끝낸 뒤 재개하면 우리 방식으로 다시 띄운다.
+            bypassed = false
+            finish(
+              'paused',
+              t(
+                'The harness is connected to another Chrome, not the test Chrome. Stop the harness daemon (section 6 of the operation runbook), then run /bqa-resume',
+                '하네스가 테스트용이 아닌 다른 Chrome 에 연결돼 있습니다. 하네스 데몬을 끝낸 뒤(운영 런북 §6) /bqa-resume 하세요',
+              ),
+            )
+            throw Error(
+              'QA is paused: the harness is connected to another Chrome, not the test Chrome. Tell the user to stop the harness daemon as in section 6 of the operation runbook, then enter /bqa-resume.',
+            )
+          }
           let lost = false
           if (s.targetId) {
             try {
               await connected(() => call('browser_switch_tab', { targetId: s.targetId }))
+              await sameChrome(s.targetId)
             } catch (e) {
               // 탭이 닫혔거나 새 Pi 세션이면 되찾을 수 없다. 그 밖의 일시 오류로 로그인된 탭을 버리지 않는다.
               if (!/not owned by this harness session|No target with given id/.test((e as Error).message)) throw e
@@ -821,6 +839,7 @@ export function createExtension(
               throw e
             })
             const cur = now?.details as any
+            await sameChrome(cur?.targetId)
             let id = cur?.owned && /^about:blank(#|$)/.test(cur.url) ? cur.targetId : null
             if (typeof id === 'string') {
               // 여는 동안 사이트가 띄우는 창에도 답하도록 먼저 연결한다.
@@ -829,6 +848,7 @@ export function createExtension(
             } else {
               id = ((await connected(() => call('browser_new_tab', { url: s.config.url }))).details as any)?.targetId
               if (typeof id !== 'string') throw Error('The harness returned no targetId')
+              await sameChrome(id)
             }
             if (lost) s.oldTabs = retire(s)
             s.targetId = id

@@ -1,6 +1,7 @@
+import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { chromeUrl } from './chrome.ts'
+import { chromeUrl, testDir } from './chrome.ts'
 
 export interface BypassDeps {
   env: Record<string, string | undefined>
@@ -8,12 +9,46 @@ export interface BypassDeps {
   /** 하네스의 데몬을 띄운다. 인자는 하네스 확장 파일의 경로다. */
   ensureDaemon: (harness: string) => Promise<boolean>
 }
+type Env = Record<string, string | undefined>
+/**
+ * 하네스의 데몬은 연결할 때마다 이 사용자의 브라우저가 남긴 DevToolsActivePort 를 9222 보다 먼저 본다.
+ * 그대로 띄우면 평소 쓰는 Chrome 에 연결될 수 있으므로 테스트용 디렉터리만 보이게 한다.
+ * 주소를 직접 주지 않는 이유는, Chrome 을 다시 켜면 주소가 바뀌는데 데몬은 옛 주소에 묶이기 때문이다.
+ */
+export const daemonEnv = (platform: string, env: Env, dir: string): Env => ({
+  ...env,
+  CHROME_USER_DATA_DIR: dir,
+  [platform === 'win32' ? 'LOCALAPPDATA' : 'HOME']: dir,
+})
+type Start = (command: string, args: string[], env: Env) => void
+const detached: Start = (command, args, env) => {
+  const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: true, env })
+  // 띄우지 못하면 아래에서 시간이 지나 실패로 처리된다.
+  child.on('error', () => {})
+  child.unref()
+}
+/** 데몬이 없으면 띄운다. 떠 있는 데몬은 다른 Pi 세션이 쓰고 있을 수 있어 건드리지 않는다. */
+export async function startDaemon(m: any, dir: string, start: Start = detached): Promise<boolean> {
+  if (typeof m.isDaemonRunning !== 'function' || typeof m.daemonSpawnCommand !== 'function')
+    return (await m.ensureDaemon()) === true
+  if (await m.isDaemonRunning()) return true
+  const spec = m.daemonSpawnCommand()
+  if (!spec) return false
+  start(spec.command, spec.args, daemonEnv(process.platform, process.env, dir))
+  const until = Date.now() + 10_000
+  while (Date.now() < until) {
+    if (await m.isDaemonRunning()) return true
+    await new Promise((done) => setTimeout(done, 200))
+  }
+  return false
+}
+
 const system: BypassDeps = {
   env: process.env,
   wsUrl: () => chromeUrl(),
   ensureDaemon: async (harness) => {
     const m = await import(pathToFileURL(join(dirname(harness), 'daemon', 'spawn.ts')).href)
-    return (await m.ensureDaemon()) === true
+    return startDaemon(m, await testDir())
   },
 }
 

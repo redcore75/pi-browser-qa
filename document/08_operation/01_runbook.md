@@ -104,7 +104,7 @@ To remove it, run `pi remove ./pi-browser-qa` from the same location.
 
 ## 2. Connecting Chrome
 
-You usually do not need to launch Chrome yourself. If there is no Chrome to connect to, `/bqa-start` launches one with a dedicated test profile (`~/.chrome-pi-test`). Use the steps below if the automatic launch fails, if the screen is elsewhere (as with WSL or SSH), or if you want to sign in beforehand.
+You usually do not need to launch Chrome or set up debugging yourself. If there is no Chrome to connect to, `/bqa-start` launches one with a dedicated test profile (`~/.chrome-pi-test`), and uses Edge or Chromium if Chrome is not installed. If port 9222 is in use, it picks a free port. Use the steps below on WSL, where Chrome runs on Windows, if the automatic launch fails, or if you want to sign in beforehand. On a server reached over SSH, Pi needs the `DISPLAY` of an X session on that server ([§2.1](#21-linux)).
 
 On every operating system, use a test-only data directory separate from your existing profile, and open the debugging port only on `127.0.0.1`. Since version 136, Chrome ignores remote debugging options on the default profile, so `--user-data-dir` is required. The CDP port gives control of the browser and its signed-in sessions, so never expose it to an external network.
 
@@ -215,14 +215,14 @@ Go to https://www.google.com/, search for "Seoul weather", and test that results
 - Do not put passwords in the request; goals are saved in the run records.
 - The site's own dialogs (alert, confirm, prompt) are closed for you. You are asked only about popups of Chrome itself.
 - If clicks do nothing, look for a Chrome popup such as "Change your password" and close it. The automatic launch turns these off, but only when it starts Chrome itself: close every test Chrome window once, then run `/bqa-start` or `/bqa-resume`. Because the test profile no longer warns about leaked passwords, use only test accounts in it.
-- If starting fails because port 9222 is in use, follow the message: turn off remote debugging at `chrome://inspect/#remote-debugging` in your everyday Chrome, or close the program using the port.
+- You do not need to free port 9222 or turn off remote debugging in your everyday Chrome. If QA pauses because the harness is connected to another Chrome, stop the daemon as in [§6](#6-recovery).
 - Starting a new run closes the previous run's tab. Navigate the tab to another site if you want to keep it. Tabs you opened yourself are not closed.
 - QA ignores the browser profile saved in the harness and always uses the connected test Chrome. If QA still pauses with a notice about the profile, the harness was probably connected with it earlier in the same Pi session. A page titled "pi browser harness — opening this profile…" may be left in your everyday Chrome; close it, run `/browser-profile`, choose Clear selection, then `/bqa-resume`.
 - When QA ends or pauses, the status and report location are shown. If a paused run can continue, the notice also says how: `/bqa-resume`, or a reply that you are done.
 
 - If the harness is not connected yet, QA connects it in its first step. This may open a GitHub tab to test the connection.
 - Check the connection with `/browser-status`. If it does not connect automatically, run `/browser-setup` yourself. To keep Chrome in front while it is being operated, use `/browser-background off` (the setting is remembered).
-- If the daemon is connected to a different Chrome, stop only the harness daemon and reconnect. Do not quit Chrome entirely.
+- While the daemon started by QA is running, the harness finds only the test Chrome, even outside QA. To use the harness with your everyday Chrome, stop the daemon as in [§6](#6-recovery). Do not quit Chrome entirely.
 - QA opens its own tab and does not operate other tabs.
 - The tab being controlled shows an orange QA icon and `[QA]` before its title. After a page change the mark returns at the next operation. When QA ends it is removed right away or, if QA was paused, you stopped it yourself, or it hit a limit or error, 5 minutes after the last operation. Reloading the tab also removes it.
 - If a login screen or authentication on another origin appears, QA types the test ID or email if you gave one, then pauses. Enter the password yourself in the tab marked `[QA]` and sign in, then reply that you are done or run `/bqa-resume`. QA continues in the same tab. It never types passwords, even if you give them in the request.
@@ -290,6 +290,22 @@ Remove-Item .browser-qa\active.lock    # only after the check above
 ```
 
 On Windows, the owner-only file permissions on run records do not apply. Keep working directories under a user profile that other users cannot read.
+
+**Harness daemon** — All Pi sessions of the same user share one daemon, which exits 30 minutes after the last session leaves. If it is connected to the wrong Chrome, stop only the daemon. Other Pi sessions using the browser are disconnected too.
+
+Linux, macOS, and WSL:
+
+```bash
+pkill -f 'pi-browser-harness/src/daemon/main.ts'
+```
+
+Windows PowerShell:
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
+  Where-Object CommandLine -Like '*pi-browser-harness*daemon*main.ts*' |
+  ForEach-Object { Stop-Process -Id $_.ProcessId }
+```
 
 ## 7. Models
 

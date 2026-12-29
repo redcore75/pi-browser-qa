@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bypassProfile, notLoopback, type BypassDeps } from '../extensions/harness.ts'
+import { bypassProfile, daemonEnv, notLoopback, startDaemon, type BypassDeps } from '../extensions/harness.ts'
 
 const deps = (over: Partial<BypassDeps> = {}) => {
   const env: Record<string, string | undefined> = {}
@@ -56,4 +56,39 @@ test('nothing changes when the address, the harness, or the daemon is not availa
     assert.equal(await bypassProfile(path, d), null)
     assert.ok(!('BU_CDP_WS' in env))
   }
+})
+test('the daemon sees only the test profile, not the everyday browsers of this user', () => {
+  const env = { HOME: '/home/qa', LOCALAPPDATA: 'C:\\L', PATH: '/usr/bin', BU_CDP_PORTS: '9333' }
+  const linux = daemonEnv('linux', env, '/home/qa/.chrome-pi-test')
+  assert.equal(linux.CHROME_USER_DATA_DIR, '/home/qa/.chrome-pi-test')
+  assert.equal(linux.HOME, '/home/qa/.chrome-pi-test')
+  assert.equal(linux.PATH, '/usr/bin')
+  assert.equal(linux.BU_CDP_PORTS, '9333')
+  const windows = daemonEnv('win32', env, 'C:\\U\\.chrome-pi-test')
+  assert.equal(windows.LOCALAPPDATA, 'C:\\U\\.chrome-pi-test')
+  assert.equal(windows.CHROME_USER_DATA_DIR, 'C:\\U\\.chrome-pi-test')
+  assert.equal(windows.HOME, '/home/qa')
+  assert.equal(env.HOME, '/home/qa')
+})
+test('a running daemon is kept; otherwise one is started with its own environment', async () => {
+  const started: any[] = []
+  let running = true
+  const harness = {
+    isDaemonRunning: async () => running,
+    daemonSpawnCommand: () => ({ command: 'node', args: ['main.ts'] }),
+    ensureDaemon: async () => assert.fail('the harness would start it with the user environment'),
+  }
+  const start = (command: string, args: string[], env: any) => {
+    started.push({ command, args, env })
+    running = true
+  }
+  assert.equal(await startDaemon(harness, '/t', start), true)
+  assert.equal(started.length, 0)
+  running = false
+  assert.equal(await startDaemon(harness, '/t', start), true)
+  assert.equal(started[0].command, 'node')
+  assert.equal(started[0].env.CHROME_USER_DATA_DIR, '/t')
+  // 하네스 내부가 다르면 하네스의 방식에 맡긴다.
+  assert.equal(await startDaemon({ ensureDaemon: async () => true }, '/t', start), true)
+  assert.equal(started.length, 1)
 })

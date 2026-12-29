@@ -26,6 +26,38 @@ export async function closeTabs(
   // 제한 시간은 연결을 만든 뒤부터 잰다. 먼저 재면 늦게 만들어진 연결이 닫히지 않고 남는다.
   return socket ? closeOver(socket, tabs, timeoutMs) : false
 }
+/** 연결된 테스트용 Chrome 에 그 탭이 있는지. 확인할 수 없으면 undefined. */
+export async function hasTab(
+  id: string,
+  open: () => Socket | Promise<Socket | null> = connect,
+  timeoutMs = 3000,
+): Promise<boolean | undefined> {
+  const socket = await Promise.resolve()
+    .then(open)
+    .catch(() => null)
+  if (!socket) return undefined
+  return new Promise((done) => {
+    const end = (found?: boolean) => {
+      clearTimeout(timer)
+      done(found)
+      try {
+        socket.close()
+      } catch {}
+    }
+    const timer = setTimeout(end, timeoutMs)
+    socket.addEventListener('close', () => end())
+    socket.addEventListener('error', () => end())
+    socket.addEventListener('open', () => socket.send(JSON.stringify({ id: 1, method: 'Target.getTargets' })))
+    socket.addEventListener('message', (e) => {
+      try {
+        const m = JSON.parse(String(e.data))
+        if (m.id === 1) end(m.result.targetInfos.some((x: { targetId: string }) => x.targetId === id))
+      } catch {
+        end()
+      }
+    })
+  })
+}
 const connect = async () => {
   const url = await cdpUrl()
   return url ? new WebSocket(url) : null

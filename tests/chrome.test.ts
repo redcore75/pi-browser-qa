@@ -1,10 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { createServer as createHttp } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromePaths, ensureChrome, portFile, portTaken, quietProfile, type ChromeDeps } from '../extensions/chrome.ts'
+import { browsers, ensureChrome, portTaken, profileUrl, quietProfile, type ChromeDeps } from '../extensions/chrome.ts'
 
 function fake(over: Partial<ChromeDeps> = {}) {
   const launched: { exe: string; args: string[] }[] = []
@@ -15,7 +16,7 @@ function fake(over: Partial<ChromeDeps> = {}) {
     home: '/home/qa',
     isReady: async () => launched.length > 0,
     isTaken: async () => false,
-    everydayPort: async () => undefined,
+    testChrome: async () => false,
     isExecutable: async () => true,
     quiet: async () => {},
     launch: async (exe, args) => {
@@ -31,12 +32,25 @@ function fake(over: Partial<ChromeDeps> = {}) {
 }
 
 delete process.env.BROWSER_QA_LANG
-test('chrome paths cover macOS, Linux and Windows', () => {
-  assert.equal(chromePaths('darwin', {}, '/home/qa')[0], '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
-  assert.ok(chromePaths('linux', { PATH: '/usr/bin:/opt/bin' }, '/home/qa').includes('/opt/bin/google-chrome-stable'))
-  assert.deepEqual(chromePaths('win32', { LOCALAPPDATA: 'C:\\L' }, 'C:\\U'), [
-    'C:\\L\\Google\\Chrome\\Application\\chrome.exe',
-  ])
+test('browsers cover macOS, Linux and Windows, Chrome first, each with its own test profile', () => {
+  const mac = browsers('darwin', {}, '/home/qa')
+  assert.deepEqual(mac[0], {
+    exe: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    dir: '/home/qa/.chrome-pi-test',
+  })
+  assert.ok(mac.some((b) => b.exe.endsWith('/Microsoft Edge') && b.dir === '/home/qa/.edge-pi-test'))
+  const linux = browsers('linux', { PATH: '/usr/bin:/opt/bin' }, '/home/qa')
+  assert.equal(linux[0].exe, '/usr/bin/google-chrome')
+  assert.ok(linux.some((b) => b.exe === '/opt/bin/google-chrome-stable'))
+  // snap 으로 설치한 Chromium 은 홈의 숨은 폴더에 쓸 수 없다.
+  assert.equal(linux.find((b) => b.exe === '/snap/bin/chromium')?.dir, '/home/qa/snap/chromium/common/pi-test')
+  assert.equal(linux.find((b) => b.exe === '/usr/bin/chromium')?.dir, '/home/qa/.chromium-pi-test')
+  const windows = browsers('win32', { LOCALAPPDATA: 'C:\\L', 'PROGRAMFILES(X86)': 'C:\\P' }, 'C:\\U')
+  assert.deepEqual(windows[0], {
+    exe: 'C:\\P\\Google\\Chrome\\Application\\chrome.exe',
+    dir: 'C:\\U\\.chrome-pi-test',
+  })
+  assert.ok(windows.some((b) => b.exe === 'C:\\P\\Microsoft\\Edge\\Application\\msedge.exe'))
 })
 test('a reachable Chrome is reused', async () => {
   const f = fake({ isReady: async () => true })
@@ -59,16 +73,16 @@ test('a closed Chrome is launched once with the test profile, on loopback only',
   assert.equal(f.launched.length, 1)
   assert.ok(f.launched[0].args.includes('--remote-debugging-address=127.0.0.1'))
   assert.ok(f.launched[0].args.includes('--remote-debugging-port=9222'))
-  assert.ok(f.launched[0].args.includes('--user-data-dir=' + join('/home/qa', '.chrome-pi-test')))
+  assert.ok(f.launched[0].args.includes('--user-data-dir=' + '/home/qa/.chrome-pi-test'))
 })
 test('missing Chrome, missing display and no answer are reported', async () => {
   const none = fake({ isExecutable: async () => false })
-  await assert.rejects(ensureChrome(none.deps), /Chrome was not found/)
+  await assert.rejects(ensureChrome(none.deps), /No Chrome.*was found/)
   const headless = fake({ platform: 'linux', env: { PATH: '/usr/bin' } })
   await assert.rejects(ensureChrome(headless.deps), /DISPLAY/)
   assert.equal(headless.launched.length, 0)
   const silent = fake({ isReady: async () => false })
-  await assert.rejects(ensureChrome(silent.deps), /9222/)
+  await assert.rejects(ensureChrome(silent.deps), /does not respond/)
   assert.equal(silent.launched.length, 1)
 })
 
@@ -81,7 +95,7 @@ test('the test profile is set not to show password popups before Chrome is launc
     await launch(exe, args)
   }
   await ensureChrome(f.deps)
-  assert.deepEqual(order, ['quiet ' + join('/home/qa', '.chrome-pi-test'), 'launch'])
+  assert.deepEqual(order, ['quiet ' + '/home/qa/.chrome-pi-test', 'launch'])
 
   const running = fake({ isReady: async () => true, quiet: async () => assert.fail('a running Chrome is not touched') })
   assert.equal(await ensureChrome(running.deps), 'existing')
@@ -115,17 +129,52 @@ test('popup settings are merged into the profile; a file that cannot be read is 
   }
 })
 
-test('a port held by something else stops at once with what to do, without launching', async () => {
-  const toggle = fake({ isReady: async () => false, isTaken: async () => true, everydayPort: async () => 9222 })
-  await assert.rejects(ensureChrome(toggle.deps), /chrome:\/\/inspect\/#remote-debugging/)
-  assert.equal(toggle.launched.length, 0)
-  const other = fake({ isReady: async () => false, isTaken: async () => true, everydayPort: async () => 9333 })
-  await assert.rejects(
-    ensureChrome(other.deps),
-    (e: Error) => /9222.*in use/.test(e.message) && !/inspect/.test(e.message),
-  )
-  assert.equal(other.launched.length, 0)
-  assert.ok(other.deps.now() < 5000)
+test('when port 9222 is held, Chrome picks a free port instead of asking the user to clear it', async () => {
+  const f = fake({ isReady: async () => false, isTaken: async () => true })
+  f.deps.testChrome = async () => f.launched.length > 0
+  assert.equal(await ensureChrome(f.deps), 'launched')
+  assert.ok(f.launched[0].args.includes('--remote-debugging-port=0'))
+  assert.ok(f.launched[0].args.includes('--remote-debugging-address=127.0.0.1'))
+})
+test('a test Chrome already open on a free port is reused', async () => {
+  const f = fake({ testChrome: async () => true, isTaken: async () => true, isReady: async () => false })
+  assert.equal(await ensureChrome(f.deps), 'existing')
+  assert.equal(f.launched.length, 0)
+})
+test('the next browser and its own profile are used when Chrome is not installed', async () => {
+  const f = fake({ isExecutable: async (path) => path.includes('Edge') })
+  assert.equal(await ensureChrome(f.deps), 'launched')
+  assert.ok(f.launched[0].args.includes('--user-data-dir=/home/qa/.edge-pi-test'))
+})
+test('WSL never launches a Linux browser and asks for Chrome on Windows', async () => {
+  const env = { PATH: '/usr/bin', DISPLAY: ':0', WSL_DISTRO_NAME: 'Ubuntu' }
+  const f = fake({ platform: 'linux', env })
+  await assert.rejects(ensureChrome(f.deps), /Windows/)
+  assert.equal(f.launched.length, 0)
+  const open = fake({ platform: 'linux', env, isReady: async () => true })
+  assert.equal(await ensureChrome(open.deps), 'existing')
+})
+test('the port file counts only while the Chrome that wrote it is the one answering', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'browser-qa-port-'))
+  const server = createHttp((_q, r) => {
+    const { port } = server.address() as { port: number }
+    r.end(JSON.stringify({ webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/mine` }))
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const { port } = server.address() as { port: number }
+  const file = join(dir, 'DevToolsActivePort')
+  try {
+    assert.equal(await profileUrl(dir), undefined)
+    writeFileSync(file, port + '\n/devtools/browser/mine')
+    assert.equal(await profileUrl(dir), `ws://127.0.0.1:${port}/devtools/browser/mine`)
+    writeFileSync(file, port + '\n/devtools/browser/someone-else')
+    assert.equal(await profileUrl(dir), undefined)
+    writeFileSync(file, '99999999\n/devtools/browser/mine')
+    assert.equal(await profileUrl(dir), undefined)
+  } finally {
+    await new Promise((done) => server.close(done))
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 test('a Chrome that is still starting is waited for, not reported as a held port', async () => {
   let asked = 0
@@ -133,7 +182,7 @@ test('a Chrome that is still starting is waited for, not reported as a held port
   assert.equal(await ensureChrome(f.deps), 'existing')
   assert.equal(f.launched.length, 0)
 })
-test('a held port is seen even if it does not speak HTTP; the port file is per platform', async () => {
+test('a held port is seen even if it does not speak HTTP', async () => {
   const server = createServer(() => {})
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const { port } = server.address() as { port: number }
@@ -141,13 +190,4 @@ test('a held port is seen even if it does not speak HTTP; the port file is per p
   await new Promise((done) => server.close(done))
   assert.equal(taken, true)
   assert.equal(await portTaken(port), false)
-  assert.equal(
-    portFile('darwin', {}, '/home/qa'),
-    '/home/qa/Library/Application Support/Google/Chrome/DevToolsActivePort',
-  )
-  assert.equal(portFile('linux', {}, '/home/qa'), '/home/qa/.config/google-chrome/DevToolsActivePort')
-  assert.equal(
-    portFile('win32', { LOCALAPPDATA: 'C:\\L' }, 'C:\\U'),
-    'C:\\L\\Google\\Chrome\\User Data\\DevToolsActivePort',
-  )
 })

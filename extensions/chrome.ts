@@ -13,8 +13,8 @@ export interface ChromeDeps {
   isReady: (port: number) => Promise<boolean>
   /** 응답과 상관없이 포트를 누군가 쓰고 있는지 */
   isTaken: (port: number) => Promise<boolean>
-  /** 평소 쓰는 Chrome 이 chrome://inspect 의 원격 디버깅으로 연 포트 */
-  everydayPort: () => Promise<number | undefined>
+  /** 빈 포트로 띄워 둔 테스트용 Chrome 이 응답하는지 */
+  testChrome: () => Promise<boolean>
   isExecutable: (path: string) => Promise<boolean>
   /** 띄우기 전에 프로필을 준비한다. 인자는 Chrome 데이터 디렉터리다. */
   quiet: (dir: string) => Promise<void>
@@ -23,20 +23,49 @@ export interface ChromeDeps {
   now: () => number
 }
 const PORT = 9222
-const PROFILE = '.chrome-pi-test'
 const WAIT_MS = 15000
 
-export function chromePaths(platform: string, env: Env, home: string): string[] {
-  if (platform === 'darwin')
-    return ['/Applications', posix.join(home, 'Applications')].map((d) =>
-      posix.join(d, 'Google Chrome.app/Contents/MacOS/Google Chrome'),
-    )
-  if (platform === 'win32')
-    return [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA]
-      .filter((d): d is string => !!d)
-      .map((d) => win32.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+export interface Browser {
+  exe: string
+  /** 테스트 전용 데이터 디렉터리. 브라우저끼리 프로필 형식이 달라 따로 둔다. */
+  dir: string
+}
+/** 띄울 수 있는 브라우저. Chrome 이 먼저이고 Edge, Chromium 순이다. */
+export function browsers(platform: string, env: Env, home: string): Browser[] {
+  const path = platform === 'win32' ? win32 : posix
+  const [chrome, edge, chromium] = ['.chrome-pi-test', '.edge-pi-test', '.chromium-pi-test'].map((n) =>
+    path.join(home, n),
+  )
+  const all = (dir: string, exes: string[]) => exes.map((exe) => ({ exe, dir }))
+  if (platform === 'darwin') {
+    const app = (name: string) =>
+      ['/Applications', posix.join(home, 'Applications')].map((d) => posix.join(d, name + '.app/Contents/MacOS', name))
+    return [
+      ...all(chrome, app('Google Chrome')),
+      ...all(edge, app('Microsoft Edge')),
+      ...all(chromium, app('Chromium')),
+    ]
+  }
+  if (platform === 'win32') {
+    const inside = (...rest: string[]) =>
+      [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA]
+        .filter((d): d is string => !!d)
+        .map((d) => win32.join(d, ...rest))
+    return [
+      ...all(chrome, inside('Google', 'Chrome', 'Application', 'chrome.exe')),
+      ...all(edge, inside('Microsoft', 'Edge', 'Application', 'msedge.exe')),
+      ...all(chromium, inside('Chromium', 'Application', 'chrome.exe')),
+    ]
+  }
   const dirs = (env.PATH ?? '').split(':').filter(Boolean)
-  return ['google-chrome', 'google-chrome-stable'].flatMap((n) => dirs.map((d) => posix.join(d, n)))
+  const named = (...names: string[]) => names.flatMap((n) => dirs.map((d) => posix.join(d, n)))
+  return [
+    ...all(chrome, named('google-chrome', 'google-chrome-stable')),
+    ...all(edge, named('microsoft-edge', 'microsoft-edge-stable')),
+    // snap 으로 설치한 Chromium 은 홈의 숨은 폴더에 쓸 수 없다. Ubuntu 의 chromium-browser 도 이것을 부른다.
+    { exe: '/snap/bin/chromium', dir: posix.join(home, 'snap/chromium/common/pi-test') },
+    ...all(chromium, named('chromium', 'chromium-browser')),
+  ]
 }
 
 /** 하네스가 찾아보는 포트. 9222 가 먼저다. */
@@ -58,9 +87,31 @@ const wsUrlAt = async (port: number): Promise<string | undefined> => {
     return undefined
   }
 }
+/**
+ * 빈 포트로 띄운 Chrome 은 고른 포트와 주소를 데이터 디렉터리의 DevToolsActivePort 에 적는다.
+ * 파일은 Chrome 이 끝나도 남으므로, 그 포트에서 답하는 것이 파일을 쓴 Chrome 인지 확인한다.
+ */
+export async function profileUrl(dir: string): Promise<string | undefined> {
+  const raw = await readFile(join(dir, 'DevToolsActivePort'), 'utf8').catch(() => '')
+  const [port, path] = raw.split('\n').map((s) => s.trim())
+  if (!path || !(Number(port) > 0 && Number(port) < 65536)) return undefined
+  const url = await wsUrlAt(Number(port))
+  return url?.endsWith(path) ? url : undefined
+}
+const testDirs = () => [...new Set(browsers(process.platform, process.env, homedir()).map((b) => b.dir))]
+async function runningTest(): Promise<{ dir: string; url: string } | undefined> {
+  for (const dir of testDirs()) {
+    const url = await profileUrl(dir)
+    if (url) return { dir, url }
+  }
+}
+/** 하네스의 데몬이 봐야 할 데이터 디렉터리. 9222 에 뜬 Chrome 은 파일을 남기지 않으므로 기본값을 준다. */
+export const testDir = async (): Promise<string> => (await runningTest())?.dir ?? testDirs()[0]
 /** 지금 연결할 수 있는 Chrome 의 주소. 사용자가 지정한 주소가 있으면 그것이다. */
 export async function chromeUrl(env: Env = process.env): Promise<string | undefined> {
   if (env.BU_CDP_WS?.trim()) return env.BU_CDP_WS.trim()
+  const test = await runningTest()
+  if (test) return test.url
   for (const port of ports(env)) {
     const url = await wsUrlAt(port)
     if (url) return url
@@ -100,13 +151,6 @@ export const portTaken = (port: number): Promise<boolean> =>
     s.once('connect', () => end(true))
     s.once('error', () => end(false))
   })
-/** 평소 쓰는 Chrome 이 원격 디버깅을 켜면 포트를 적어 두는 파일. 첫 줄이 포트다. */
-export function portFile(platform: string, env: Env, home: string): string {
-  if (platform === 'darwin') return posix.join(home, 'Library/Application Support/Google/Chrome/DevToolsActivePort')
-  if (platform === 'win32')
-    return win32.join(env.LOCALAPPDATA ?? home, 'Google', 'Chrome', 'User Data', 'DevToolsActivePort')
-  return posix.join(home, '.config/google-chrome/DevToolsActivePort')
-}
 
 const system = (): ChromeDeps => ({
   platform: process.platform,
@@ -114,11 +158,7 @@ const system = (): ChromeDeps => ({
   home: homedir(),
   isReady: async (port) => !!(await wsUrlAt(port)),
   isTaken: portTaken,
-  everydayPort: () =>
-    readFile(portFile(process.platform, process.env, homedir()), 'utf8').then(
-      (s) => Number(s.split('\n')[0]),
-      () => undefined,
-    ),
+  testChrome: async () => !!(await runningTest()),
   isExecutable: (path) =>
     access(path, constants.X_OK).then(
       () => true,
@@ -137,39 +177,31 @@ const system = (): ChromeDeps => ({
   now: Date.now,
 })
 
-/** 연결할 Chrome 이 없을 때만 테스트 전용 프로필로 띄우고, 디버깅 포트가 응답할 때까지 기다린다. */
+/**
+ * 연결할 Chrome 이 없을 때만 테스트 전용 프로필로 띄우고, 디버깅 포트가 응답할 때까지 기다린다.
+ * 9222 를 다른 프로그램이 쓰고 있으면 Chrome 이 빈 포트를 고르게 한다.
+ */
 export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing' | 'launched'> {
   // 사용자가 연결 대상을 직접 지정했으면 하네스에 맡긴다.
   if (d.env.BU_CDP_WS?.trim()) return 'existing'
+  if (await d.testChrome()) return 'existing'
   for (const port of ports(d.env)) if (await d.isReady(port)) return 'existing'
 
-  if (await d.isTaken(PORT)) {
+  // WSL 에서는 Windows 의 Chrome 을 쓴다. WSL 안에 화면이 있어도 Linux 브라우저를 띄우지 않는다.
+  if (d.platform === 'linux' && (d.env.WSL_DISTRO_NAME || d.env.WSL_INTEROP))
+    throw Error(
+      t(
+        'On WSL, QA uses Chrome on Windows, and it cannot be reached. Launch it on Windows as in section 2.4 of the operation runbook, then start again.',
+        'WSL 에서는 Windows 의 Chrome 을 쓰는데 연결되지 않습니다. 운영 런북 §2.4대로 Windows 에서 띄운 뒤 다시 시작하세요.',
+      ),
+    )
+  const taken = await d.isTaken(PORT)
+  if (taken) {
     // 막 뜨는 중인 Chrome 일 수 있어 잠시 기다린다.
     for (let i = 0; i < 6; i++) {
       await d.sleep(500)
       if (await d.isReady(PORT)) return 'existing'
     }
-    // chrome://inspect 로 켠 원격 디버깅은 포트를 쓰지만 /json/version 에 답하지 않는다.
-    if ((await d.everydayPort()) === PORT)
-      throw Error(
-        t(
-          'Your everyday Chrome is using port ' +
-            PORT +
-            ' for remote debugging, so the test Chrome cannot start. In that Chrome, open chrome://inspect/#remote-debugging, clear the checkbox, then start again.',
-          '평소 쓰는 Chrome 이 원격 디버깅으로 ' +
-            PORT +
-            ' 포트를 쓰고 있어 테스트용 Chrome을 띄울 수 없습니다. 그 Chrome 에서 chrome://inspect/#remote-debugging 을 열어 체크를 끈 뒤 다시 시작하세요.',
-        ),
-      )
-    throw Error(
-      t(
-        'Port ' +
-          PORT +
-          ' is in use by something that does not answer as Chrome, so the test Chrome cannot start. Close the program using it, or a test Chrome that has stopped responding, then start again.',
-        PORT +
-          ' 포트를 Chrome 으로 응답하지 않는 다른 프로그램이 쓰고 있어 테스트용 Chrome을 띄울 수 없습니다. 그 프로그램이나 응답이 없는 테스트용 Chrome을 닫은 뒤 다시 시작하세요.',
-      ),
-    )
   }
   if (d.platform === 'linux' && !d.env.DISPLAY && !d.env.WAYLAND_DISPLAY)
     throw Error(
@@ -178,26 +210,26 @@ export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing'
         '화면(DISPLAY)이 없어 Chrome을 띄울 수 없습니다. 운영 런북 §2의 Chrome 연결을 확인하세요.',
       ),
     )
-  let exe: string | undefined
-  for (const path of chromePaths(d.platform, d.env, d.home))
-    if (await d.isExecutable(path)) {
-      exe = path
+  let found: Browser | undefined
+  for (const b of browsers(d.platform, d.env, d.home))
+    if (await d.isExecutable(b.exe)) {
+      found = b
       break
     }
-  if (!exe)
+  if (!found)
     throw Error(
       t(
-        'Chrome was not found. Install it, or launch it yourself as in section 2 of the operation runbook, then start again.',
-        'Chrome을 찾지 못했습니다. 설치하거나 운영 런북 §2대로 직접 띄운 뒤 다시 시작하세요.',
+        'No Chrome, Edge, or Chromium was found. Install one, or launch it yourself as in section 2 of the operation runbook, then start again.',
+        'Chrome · Edge · Chromium 을 찾지 못했습니다. 설치하거나 운영 런북 §2대로 직접 띄운 뒤 다시 시작하세요.',
       ),
     )
   // 창을 끄지 못해도 QA 는 할 수 있다.
-  await d.quiet(join(d.home, PROFILE)).catch(() => {})
+  await d.quiet(found.dir).catch(() => {})
   try {
-    await d.launch(exe, [
+    await d.launch(found.exe, [
       '--remote-debugging-address=127.0.0.1',
-      '--remote-debugging-port=' + PORT,
-      '--user-data-dir=' + join(d.home, PROFILE),
+      '--remote-debugging-port=' + (taken ? 0 : PORT),
+      '--user-data-dir=' + found.dir,
       '--no-first-run',
       'about:blank',
     ])
@@ -207,14 +239,12 @@ export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing'
   const until = d.now() + WAIT_MS
   while (d.now() < until) {
     await d.sleep(300)
-    if (await d.isReady(PORT)) return 'launched'
+    if (taken ? await d.testChrome() : await d.isReady(PORT)) return 'launched'
   }
   throw Error(
     t(
-      'Chrome was launched but port ' +
-        PORT +
-        ' does not respond. If a test Chrome window is already open, close it and start again.',
-      'Chrome을 띄웠지만 ' + PORT + ' 포트가 응답하지 않습니다. 테스트용 Chrome 창이 이미 있으면 닫고 다시 시작하세요.',
+      'Chrome was launched but its debugging port does not respond. If a test Chrome window is already open, close it and start again.',
+      'Chrome을 띄웠지만 디버깅 포트가 응답하지 않습니다. 테스트용 Chrome 창이 이미 있으면 닫고 다시 시작하세요.',
     ),
   )
 }

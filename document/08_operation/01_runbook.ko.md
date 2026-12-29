@@ -104,7 +104,7 @@ pi install ./pi-browser-qa
 
 ## 2. Chrome 연결
 
-보통은 직접 띄울 필요가 없다. `/bqa-start` 가 연결할 Chrome 이 없으면 테스트 전용 프로필(`~/.chrome-pi-test`)로 띄운다. 자동 실행이 실패하거나, WSL · SSH 처럼 화면이 다른 곳에 있거나, 로그인을 미리 해 둘 때 아래 절차로 직접 띄운다.
+보통은 Chrome 을 직접 띄우거나 디버깅을 설정할 필요가 없다. `/bqa-start` 가 연결할 Chrome 이 없으면 테스트 전용 프로필(`~/.chrome-pi-test`)로 띄우고, Chrome 이 없으면 Edge 나 Chromium 을 쓴다. 9222 포트를 이미 쓰고 있으면 빈 포트를 고른다. Chrome 을 Windows 에서 띄우는 WSL, 자동 실행이 실패할 때, 로그인을 미리 해 둘 때 아래 절차로 직접 띄운다. SSH 로 접속한 서버에서는 그 서버 X 세션의 `DISPLAY` 가 Pi 에 있어야 한다([§2.1](#21-linux)).
 
 어느 운영체제든 기존 프로필과 분리한 테스트 전용 데이터 디렉터리로, 디버깅 포트를 `127.0.0.1` 에만 열어 띄운다. Chrome 136 이후는 기본 프로필에서 원격 디버깅 옵션을 무시하므로 `--user-data-dir` 를 따로 줘야 한다. CDP 포트로 브라우저와 로그인 세션을 제어할 수 있으므로 외부 네트워크에 공개하지 않는다.
 
@@ -215,14 +215,14 @@ https://www.google.com/ 에서 '서울 날씨'를 검색해서 결과가 나오�
 - 요청에 비밀번호를 적지 않는다. 목표는 실행 기록에 저장된다.
 - 사이트가 띄운 창(alert · confirm · prompt)은 자동으로 닫는다. Chrome 자체 창만 사람에게 요청한다.
 - 클릭이 전혀 먹지 않으면 "비밀번호를 변경하세요" 같은 Chrome 창이 떠 있는지 보고 닫는다. 자동 실행은 이런 창을 끄지만 Chrome 을 직접 띄울 때만 적용된다. 테스트용 Chrome 창을 한 번 모두 닫고 `/bqa-start` 나 `/bqa-resume` 을 실행한다. 테스트용 프로필은 유출된 비밀번호를 경고하지 않으므로 테스트 계정만 쓴다.
-- 9222 포트를 이미 쓰고 있어 시작하지 못하면 안내대로 한다. 평소 쓰는 Chrome 의 `chrome://inspect/#remote-debugging` 에서 원격 디버깅을 끄거나, 포트를 쓰는 프로그램을 닫는다.
+- 9222 포트를 비우거나 평소 쓰는 Chrome 의 원격 디버깅을 끌 필요가 없다. 하네스가 다른 Chrome 에 연결돼 있다며 일시 중지되면 [§6](#6-복구)대로 데몬을 끝낸다.
 - 새 실행을 시작하면 이전 실행의 탭을 닫는다. 남기고 싶으면 그 탭을 다른 사이트로 옮긴다. 직접 연 탭은 닫지 않는다.
 - QA 는 하네스에 저장된 브라우저 프로필을 무시하고 항상 연결된 테스트용 Chrome 을 쓴다. 그래도 프로필 안내와 함께 일시 중지되면 같은 Pi 세션에서 하네스가 먼저 그 프로필로 연결됐을 가능성이 크다. 평소 쓰는 Chrome 에 "pi browser harness — opening this profile…" 페이지가 남을 수 있다. 그 페이지를 닫고 `/browser-profile` 에서 Clear selection 을 고른 뒤 `/bqa-resume` 한다.
 - QA 가 끝나거나 멈추면 상태와 보고서 위치가 표시된다. 이어 갈 수 있으면 방법도 함께 나온다: `/bqa-resume` 을 입력하거나 다 했다고 답한다.
 
 - 하네스가 아직 연결되지 않았으면 QA 첫 단계에서 자동으로 연결한다. 이때 연결 확인용 GitHub 탭이 열릴 수 있다.
 - 연결 상태는 `/browser-status` 로 보고, 자동 연결이 안 되면 `/browser-setup` 을 직접 실행한다. 조작하는 동안 Chrome 을 앞에 보이게 하려면 `/browser-background off` 를 쓴다(한 번 설정하면 유지된다).
-- daemon 이 다른 Chrome 에 연결돼 있으면 하네스 daemon 만 종료하고 다시 연결한다. Chrome 전체를 종료하지 않는다.
+- QA 가 띄운 데몬이 떠 있는 동안에는 QA 밖에서도 하네스가 테스트용 Chrome 만 찾는다. 하네스를 평소 쓰는 Chrome 에 쓰려면 [§6](#6-복구)대로 데몬을 끝낸다. Chrome 전체를 종료하지 않는다.
 - QA 는 전용 탭을 따로 열고 다른 탭은 조작하지 않는다.
 - 제어 중인 탭에는 주황색 QA 아이콘과 제목 앞 `[QA]` 가 보인다. 페이지가 바뀌면 다음 조작 때 다시 붙는다. QA 가 끝나면 바로 사라지고, 일시 중지됐거나 직접 멈췄거나 제한 · 오류로 멈췄으면 마지막 조작 5분 뒤 사라진다. 탭을 새로고침해도 사라진다.
 - 로그인 화면이나 다른 출처의 인증이 나오면 QA 는 알려 준 테스트 아이디 · 이메일까지 입력하고 일시 중지된다. `[QA]` 표시가 있는 탭에서 비밀번호를 직접 입력해 로그인한 뒤 다 했다고 답하거나 `/bqa-resume` 한다. 같은 탭에서 이어진다. 요청에 비밀번호를 적어 줘도 QA 는 입력하지 않는다.
@@ -290,6 +290,22 @@ Remove-Item .browser-qa\active.lock    # 위에서 확인한 경우에만
 ```
 
 Windows 에서는 실행 기록의 파일 권한(소유자만 읽기)이 적용되지 않는다. 작업 디렉터리를 다른 사용자가 읽을 수 없는 사용자 프로필 아래에 둔다.
+
+**하네스 데몬** — 같은 사용자의 Pi 세션은 데몬 하나를 함께 쓰며, 마지막 세션이 나가고 30분 뒤 스스로 끝난다. 다른 Chrome 에 연결돼 있으면 데몬만 끝낸다. 브라우저를 쓰는 다른 Pi 세션의 연결도 끊긴다.
+
+Linux · macOS · WSL:
+
+```bash
+pkill -f 'pi-browser-harness/src/daemon/main.ts'
+```
+
+Windows PowerShell:
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
+  Where-Object CommandLine -Like '*pi-browser-harness*daemon*main.ts*' |
+  ForEach-Object { Stop-Process -Id $_.ProcessId }
+```
 
 ## 7. 모델
 
