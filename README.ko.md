@@ -42,4 +42,4 @@ npm run check      # 형식 · 타입 · 단위 테스트 · 문서 링크
 npm run test:rpc   # 실제 Pi + 모의 모델 · 하네스 통합 테스트
 ```
 
-작업 절차는 [AGENTS.md](AGENTS.md), 전체 문서는 [문서 인덱스](document/00_INDEX.ko.md)에서 확인한다.
+작업 절차는 [AGENTS.ko.md](AGENTS.ko.md), 전체 문서는 [문서 인덱스](document/00_INDEX.ko.md)에서 확인한다.

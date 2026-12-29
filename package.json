@@ -24,6 +24,7 @@
     "README.md",
     "README.ko.md",
     "AGENTS.md",
+    "AGENTS.ko.md",
     "tsconfig.json"
   ],
   "scripts": {

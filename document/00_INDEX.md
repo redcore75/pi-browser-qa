@@ -14,4 +14,4 @@ Folder numbers mark document categories. Only folders that have content exist; a
 | [Verification log](05_qa/01_verification_log.md) | Checks that were run, their results, and what is unverified |
 | [Operation runbook](08_operation/01_runbook.md) | Installation, Chrome connection, settings file, commands, recovery |
 
-English is the default. The Korean version of each document sits next to it as `<name>.ko.md`; change both together. Working rules are in [AGENTS.md](../AGENTS.md) (Korean). If code and documents disagree, check the code, then fix whichever is wrong.
+English is the default. The Korean version of each document sits next to it as `<name>.ko.md`; change both together. Working rules are in [AGENTS.md](../AGENTS.md). If code and documents disagree, check the code, then fix whichever is wrong.

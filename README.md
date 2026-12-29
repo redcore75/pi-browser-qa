@@ -44,4 +44,4 @@ npm run check      # formatting, types, unit tests, document links
 npm run test:rpc   # integration test: real Pi with a mock model and mock harness
 ```
 
-See [AGENTS.md](AGENTS.md) (Korean) for the working rules and the [document index](document/00_INDEX.md) for all documents.
+See [AGENTS.md](AGENTS.md) for the working rules and the [document index](document/00_INDEX.md) for all documents.
