@@ -1,7 +1,8 @@
 import type { ExtensionCommandContext, ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { clean, config, ignoredKeys, summary, type Config } from './core.ts'
+import { config, ignoredKeys } from './config.ts'
+import { clean, summary, type Config } from './core.ts'
 import { doctor, system as doctorSystem } from './doctor.ts'
 import { t } from './lang.ts'
 import type { Session } from './session.ts'
@@ -90,8 +91,7 @@ export function registerCommands(q: Session) {
     async (args, ctx) => {
       const line = args.trim()
       if (!line) return q.start(ctx, false)
-      if (!ctx.isIdle()) throw Error(t('Run this when Pi is idle', 'Pi가 유휴 상태일 때 실행하세요'))
-      if (q.lock) throw Error(t('QA is already running', '현재 QA 실행 중'))
+      q.requireIdle(ctx)
       const c = request(line)
       if (ctx.hasUI && !(await approve(ctx, c))) return
       q.setup(c, !c.objectives.length)
@@ -115,15 +115,12 @@ export function registerCommands(q: Session) {
     },
   )
   cmd('bqa-status', t('Show the status and test plan', '상태 및 테스트 계획 확인'), (_, ctx) => {
-    if (!q.lock) q.state = q.store.load()
-    q.notify(ctx, q.state ? JSON.stringify(summary(q.state), null, 2) : t('No run', '실행 없음'))
+    const s = q.current()
+    q.notify(ctx, s ? JSON.stringify(summary(s), null, 2) : t('No run', '실행 없음'))
   })
   cmd('bqa-plan', t('List the current test items', '현재 테스트 목록 확인'), (_, ctx) => {
-    if (!q.lock) q.state = q.store.load()
-    q.notify(
-      ctx,
-      q.state ? q.state.cases.map((c) => c.id + ' [' + c.result + '] ' + c.title).join('\n') : t('No run', '실행 없음'),
-    )
+    const s = q.current()
+    q.notify(ctx, s ? s.cases.map((c) => c.id + ' [' + c.result + '] ' + c.title).join('\n') : t('No run', '실행 없음'))
   })
   cmd('bqa-pause', t('Pause the run', '실행 일시 중지'), (_, ctx) => {
     if (!q.lock) throw Error(t('No QA is running in this session', '이 세션에서 실행 중인 QA 없음'))
@@ -145,8 +142,8 @@ export function registerCommands(q: Session) {
     }
   })
   cmd('bqa-report', t('Create a Markdown report', 'Markdown 보고서 생성'), (_, ctx) => {
-    if (!q.lock) q.state = q.store.load()
-    if (!q.state) throw Error(t('No run', '실행 없음'))
-    q.notify(ctx, q.store.report(q.state))
+    const s = q.current()
+    if (!s) throw Error(t('No run', '실행 없음'))
+    q.notify(ctx, q.store.report(s))
   })
 }

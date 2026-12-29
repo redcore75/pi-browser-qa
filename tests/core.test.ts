@@ -3,20 +3,10 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  config,
-  newState,
-  ignoredKeys,
-  plan,
-  budget,
-  Store,
-  sameOrigin,
-  clean,
-  hasRef,
-  remember,
-  regressionSeeds,
-  pathOf,
-} from '../extensions/core.ts'
+import { config, ignoredKeys } from '../extensions/config.ts'
+import { budget, clean, hasRef, pathOf, remember, sameOrigin } from '../extensions/core.ts'
+import { newState, plan, regressionSeeds } from '../extensions/plan.ts'
+import { Store } from '../extensions/store.ts'
 delete process.env.BROWSER_QA_LANG
 test('URL validation and exact origin', () => {
   assert.throws(() => config({ url: 'file:///etc/passwd' }))

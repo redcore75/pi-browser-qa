@@ -54,13 +54,7 @@ async function observe(q: Session, s: State, call: Call): Promise<string> {
     includeScreenshot: false,
     format: 'outline',
   })
-  const output = clean(
-    r.content
-      .filter((c: any) => c.type === 'text')
-      .map((c: any) => c.text)
-      .join('\n'),
-    7000,
-  )
+  const output = clean(textOf(r, '\n'), 7000)
   const id = evidenceId(output)
   remember(s, id)
   q.store.event(s, 'observation', { id, chars: output.length })

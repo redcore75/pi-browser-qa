@@ -1,6 +1,7 @@
 import { Type } from 'typebox'
 import { approve } from './commands.ts'
-import { clean, config, sameOrigin } from './core.ts'
+import { config } from './config.ts'
+import { clean, sameOrigin } from './core.ts'
 import type { Session } from './session.ts'
 import { textResult } from './shared.ts'
 

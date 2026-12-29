@@ -1,7 +1,7 @@
 import { connect } from 'node:net'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { chromeUrl, ensureChrome, testDir } from './chrome.ts'
+import { chromeUrl, ensureChrome, sleep, testDir, type ChromeState } from './chrome.ts'
 import { startDaemon } from './harness.ts'
 import { t } from './lang.ts'
 import { hasTab } from './tabs.ts'
@@ -11,7 +11,7 @@ export interface Client {
   close: () => void
 }
 export interface DoctorDeps {
-  chrome: () => Promise<'existing' | 'launched'>
+  chrome: () => Promise<ChromeState>
   /** 연결된 브라우저의 이름과 버전 */
   browser: () => Promise<string | undefined>
   /** 하네스의 데몬을 거치는 연결 */
@@ -83,7 +83,7 @@ export const system = (harness: string | undefined): DoctorDeps => ({
     return daemonClient(harness)
   },
   inChrome: hasTab,
-  sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+  sleep,
 })
 
 const PAGE =

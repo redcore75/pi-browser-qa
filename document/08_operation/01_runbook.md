@@ -3,7 +3,7 @@
 English | [한국어](01_runbook.ko.md)
 
 - Type · Project
-- Status · Draft (macOS and a full run inside Pi are not verified) · Last updated 2026-12-29
+- Status · Draft (macOS and a full run inside Pi are not verified) · Last updated 2026-12-30
 - Audience · Anyone running web QA on Ubuntu 24.04, macOS, or Windows
 
 ## 1. Installation
@@ -77,7 +77,7 @@ To remove it, run `pi remove "$HOME/workspace/pi-browser-qa"`.
 
 ### 1.1 Checking the harness version
 
-This extension uses 17 tools from pi-browser-harness 0.19.2 ([Architecture §2](../00_architecture/01_architecture.md#2-tools)). Other versions have not been checked.
+This extension uses 18 tools from pi-browser-harness 0.19.2 ([Architecture §2](../00_architecture/01_architecture.md#2-tools)). Other versions have not been checked.
 
 1. Look at the source of the pi-browser-harness entry in `pi list`. It must include the version, as in `npm:pi-browser-harness@0.19.2`. Check the global settings in `~/.pi/agent/settings.json` and, if you installed with `--local`, `.pi/settings.json` in the working directory.
 2. If the version is missing (`npm:pi-browser-harness`) or different, remove the source exactly as listed and install 0.19.2.

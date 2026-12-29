@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { connectDialogs, type Dialog, type Socket } from '../extensions/dialogs.ts'
+import { connectDialogs, type Dialog } from '../extensions/dialogs.ts'
+import type { Socket } from '../extensions/cdp.ts'
 
 function fake(reply: (m: any) => any = (m) => (m.method === 'Target.attachToTarget' ? { sessionId: 'S1' } : {})) {
   const sent: any[] = []

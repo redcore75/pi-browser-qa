@@ -12,6 +12,8 @@ import {
   profileUrl,
   readPortFile,
   writePortFile,
+  type ChromeState,
+  type Env,
   type Launcher,
 } from './chrome.ts'
 import { t } from './lang.ts'
@@ -22,7 +24,7 @@ export interface WslDeps extends Launcher {
   /** 중계 포트를 적어 둘 WSL 쪽 테스트용 디렉터리. 하네스 데몬이 이곳을 본다. */
   dir: string
   /** Windows 사용자의 홈과 설치 경로 환경 변수 */
-  windows: () => Promise<{ home: string; env: Record<string, string | undefined> }>
+  windows: () => Promise<{ home: string; env: Env }>
   toLinux: (path: string) => Promise<string>
   /** Windows 의 포트로 이어지는 WSL 의 포트 */
   relay: (port: number) => Promise<number>
@@ -124,7 +126,7 @@ const system = (): WslDeps => ({
 })
 
 /** WSL 에서 Windows 의 Chrome 을 테스트용으로 쓴다. 떠 있지 않으면 Windows 의 테스트용 프로필로 띄운다. */
-export async function wslChrome(over: Partial<WslDeps> = {}): Promise<'existing' | 'launched'> {
+export async function wslChrome(over: Partial<WslDeps> = {}): Promise<ChromeState> {
   const d = { ...system(), ...over }
   const win = await d.windows().catch(() => {
     throw Error(

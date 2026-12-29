@@ -1,4 +1,4 @@
-import { chromeUrl } from './chrome.ts'
+import { cdpUrl, connectCdp, type Socket } from './cdp.ts'
 
 export interface Dialog {
   type: string
@@ -16,11 +16,6 @@ export type WatchDialogs = (
   decide: (type: string) => boolean,
   handled: (d: Dialog) => void,
 ) => Promise<Watcher | null>
-export interface Socket {
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', f: (e: any) => void): void
-  send(data: string): void
-  close(): void
-}
 
 /**
  * 사이트의 alert · confirm · prompt · beforeunload 창에 바로 답한다.
@@ -35,74 +30,43 @@ export function connectDialogs(
   timeoutMs = 3000,
 ): Promise<Watcher | null> {
   return new Promise((done) => {
-    let socket: Socket | null = null,
-      session = '',
-      alive = true,
-      next = 1
-    const waiting = new Map<number, (m: any) => void>()
-    const stop = () => {
-      if (!alive) return
-      alive = false
-      clearTimeout(timer)
-      try {
-        socket?.close()
-      } catch {}
-      done(null)
-    }
-    const timer = setTimeout(stop, timeoutMs)
-    const send = (method: string, params: object, then: (m: any) => void) => {
-      const id = next++
-      waiting.set(id, then)
-      try {
-        socket!.send(JSON.stringify({ id, method, params, ...(session && { sessionId: session }) }))
-      } catch {
-        stop()
-      }
-    }
+    let socket: Socket,
+      session = ''
     try {
       socket = open()
     } catch {
-      return stop()
+      return done(null)
     }
-    socket.addEventListener('close', stop)
-    socket.addEventListener('error', stop)
-    socket.addEventListener('open', () =>
-      send('Target.attachToTarget', { targetId, flatten: true }, (r) => {
-        if (typeof r.result?.sessionId !== 'string') return stop()
-        session = r.result.sessionId
-        send('Page.enable', {}, (e) => {
-          if (e.error) return stop()
-          clearTimeout(timer)
-          done({ targetId, alive: () => alive, close: stop })
-        })
-      }),
-    )
-    socket.addEventListener('message', (e) => {
-      if (!alive) return
-      let m: any
-      try {
-        m = JSON.parse(String(e.data))
-      } catch {
-        return
-      }
-      if (m.id !== undefined) {
-        const then = waiting.get(m.id)
-        waiting.delete(m.id)
-        then?.(m)
-      } else if (m.method === 'Target.detachedFromTarget' && m.params?.sessionId === session) stop()
-      else if (m.method === 'Page.javascriptDialogOpening' && m.sessionId === session) {
+    const timer = setTimeout(() => cdp.close(), timeoutMs)
+    const cdp = connectCdp(socket, {
+      closed: () => {
+        clearTimeout(timer)
+        done(null)
+      },
+      open: ({ send, alive, close }) =>
+        send('Target.attachToTarget', { targetId, flatten: true }, (r) => {
+          if (typeof r.result?.sessionId !== 'string') return close()
+          session = r.result.sessionId
+          const ready = (e: any) => {
+            if (e.error) return close()
+            clearTimeout(timer)
+            done({ targetId, alive, close })
+          }
+          send('Page.enable', {}, ready, session)
+        }),
+      event: (m) => {
+        if (m.method === 'Target.detachedFromTarget' && m.params?.sessionId === session) return cdp.close()
+        if (m.method !== 'Page.javascriptDialogOpening' || m.sessionId !== session) return
         const type = String(m.params?.type ?? 'alert')
         const accepted = decide(type)
-        send('Page.handleJavaScriptDialog', { accept: accepted }, (r) => {
+        const answered = (r: any) => {
           if (!r.error) handled({ type, message: String(m.params?.message ?? ''), accepted })
-        })
-      }
+        }
+        cdp.send('Page.handleJavaScriptDialog', { accept: accepted }, answered, session)
+      },
     })
   })
 }
-
-/** 확장이 직접 연결할 주소. 하네스가 연결하는 동안에는 IPv4-mapped 형태로 바뀌어 있다(harness.ts). */
-export const cdpUrl = async () => (await chromeUrl())?.replace('//[::ffff:7f00:1]', '//127.0.0.1')
 
 export const watchDialogs: WatchDialogs = async (targetId, decide, handled) => {
   const url = await cdpUrl()

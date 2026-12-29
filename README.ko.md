@@ -8,7 +8,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `extensions/` | Pi 확장. `core.ts` 는 설정 · 상태 · 저장 · 보고서, `index.ts` 는 조립(명령 · 이벤트 · 도구는 각각 다른 파일), `chrome.ts` 는 Chrome 자동 실행, `tab-mark.ts` 는 제어 중인 탭 표시, `lang.ts` 는 출력 언어 |
+| `extensions/` | Pi 확장. `index.ts` 가 조각을 조립한다. 파일별 역할은 [아키텍처 문서](document/00_architecture/01_architecture.ko.md#1-구성)에 있다 |
 | `skills/browser-qa/` | 모델이 따르는 QA 진행 규칙 |
 | `examples/` | 설정 예제 |
 | `tests/` | 단위 테스트, 모의 모델 · 하네스 통합 테스트 |
@@ -21,7 +21,7 @@ pi install npm:pi-browser-harness@0.19.2
 pi install git:github.com/redcore75/pi-browser-qa
 ```
 
-압축 파일로 설치하는 방법과 설정 파일 준비는 [운영 런북](document/08_operation/01_runbook.ko.md)을 따른다. 대상별 작업 디렉터리에서 Pi 를 열고 실행한다. 테스트용 Chrome 이 없으면 자동으로 띄운다.
+압축 파일로 설치하는 방법과 설정 파일 준비는 [운영 런북](document/08_operation/01_runbook.ko.md)을 따른다. 대상별 작업 디렉터리에서 Pi 를 열고 실행한다. 테스트용 Chrome 이 없으면 자동으로 띄운다. WSL 에서는 Windows 의 Chrome 을 쓴다. 새 컴퓨터에서는 `/bqa-doctor` 를 먼저 실행해 Chrome 과 하네스가 되는지 확인한다.
 
 ```text
 https://www.google.com/ 에서 '서울 날씨'를 검색해서 결과가 나오는지 테스트해줘

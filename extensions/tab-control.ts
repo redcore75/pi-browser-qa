@@ -15,6 +15,10 @@ export interface TabDeps {
   inChrome: (targetId: string) => Promise<boolean | undefined>
 }
 
+/** 하네스가 보고한 현재 탭이 승인된 사이트에 있는 전용 탭인지 */
+const isDedicated = (s: State, d: any): boolean =>
+  !!d?.owned && d.targetId === s.targetId && sameOrigin(d.url, s.config.url)
+
 /** QA 전용 탭 하나를 열고, 조작 전에 확인하고, 사이트가 띄운 창에 답한다. */
 export class TabControl {
   // 하네스는 한 번 연결하면 프로필을 쓸지 다시 정하지 않으므로 세션에서 한 번만 하면 된다.
@@ -82,7 +86,7 @@ export class TabControl {
   async verify(s: State, call: Call) {
     const r = await call('browser_current_tab', {})
     const d = r.details as any
-    if (!d?.owned || d.targetId !== s.targetId || !sameOrigin(d.url, s.config.url)) {
+    if (!isDedicated(s, d)) {
       this.q.finish(
         'paused',
         t(
@@ -190,7 +194,7 @@ export class TabControl {
     if (!s.targetId) return
     try {
       const d = (await ctx.executeTool('browser_current_tab', {}, { signal })).result.details as any
-      if (!d?.owned || d.targetId !== s.targetId || !sameOrigin(d.url, s.config.url)) return
+      if (!isDedicated(s, d)) return
       await ctx.executeTool('browser_execute_js', { expression: unmarkTab, timeoutMs: 3000 }, { signal })
     } catch {}
   }

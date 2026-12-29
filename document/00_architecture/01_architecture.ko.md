@@ -10,7 +10,11 @@
 
 | 파일 | 책임 |
 |---|---|
-| `extensions/core.ts` | 설정 검증, 테스트 계획, 예산, 체크포인트 저장, 보고서. Pi 에 의존하지 않는다 |
+| `extensions/core.ts` | 실행 상태, 예산, 증거 ID, origin 비교, `clean()`. Pi 에 의존하지 않는다 |
+| `extensions/config.ts` | 설정 검증. Pi 에 의존하지 않는다 |
+| `extensions/plan.ts` | 테스트 계획, 회귀 항목, 새 실행 만들기. Pi 에 의존하지 않는다 |
+| `extensions/store.ts` | `.browser-qa` 에 실행을 저장하고 읽는다. Pi 에 의존하지 않는다 |
+| `extensions/report.ts` | Markdown 보고서의 내용. Pi 에 의존하지 않는다 |
 | `extensions/index.ts` | 아래 조각을 조립한다. 테스트는 여기에 실제 Chrome 대신 쓸 것을 넣는다 |
 | `extensions/session.ts` | 이 Pi 세션의 QA 실행 하나: 상태 · 잠금 · 시작 · 종료. 명령 · 이벤트 · 도구가 함께 쓴다 |
 | `extensions/commands.ts` | `/bqa-*` 명령과 승인 확인 창 |
@@ -22,9 +26,10 @@
 | `extensions/record.ts` | `browser_qa_record` |
 | `extensions/shared.ts` | 쓰는 하네스 도구(`required`)와 모델에 주는 규칙 |
 | `extensions/chrome.ts` | 테스트 전용 Chrome(없으면 Edge · Chromium) 찾기 · 자동 실행. Pi 에 의존하지 않는다 |
+| `extensions/cdp.ts` | Chrome 에 직접 연결하는 통로 하나. `dialogs.ts` 와 `tabs.ts` 가 쓴다. Pi 에 의존하지 않는다 |
 | `extensions/dialogs.ts` | 제어 중인 탭에서 사이트의 alert · confirm · prompt · 페이지 나가기 창에 답한다. Pi 에 의존하지 않는다 |
 | `extensions/doctor.ts` | `/bqa-doctor` 의 단계별 환경 확인. Pi 에 의존하지 않는다 |
-| `extensions/tabs.ts` | 이전 실행이 쓰던 탭을 닫는다. Pi 에 의존하지 않는다 |
+| `extensions/tabs.ts` | 이전 실행이 쓰던 탭을 닫고, 탭이 테스트용 Chrome 에 있는지 확인한다. Pi 에 의존하지 않는다 |
 | `extensions/wsl.ts` | WSL 에서 Windows 의 Chrome 을 띄우고 연결을 중계한다. 띄우는 코드는 `chrome.ts` 와 함께 쓴다. Pi 에 의존하지 않는다 |
 | `extensions/harness.ts` | 하네스 데몬이 테스트용 Chrome 만 보도록 띄우고, 저장된 브라우저 프로필 없이 연결. Pi 에 의존하지 않는다 |
 | `extensions/tab-mark.ts` | 제어 중인 탭의 아이콘 · 제목 표시. Pi 에 의존하지 않는다 |
@@ -46,7 +51,7 @@
 | 메시지 customType | `browser-qa-<용도>` | `browser-qa-checkpoint` · `browser-qa-recovery` |
 | 실행 기록 · 기본 설정 | 이름공간 그대로 | `.browser-qa/` · `browser-qa.json` |
 | 예제 설정 | `<대상>.json` | `generic` · `google-search` |
-| 테스트 | `<원본 파일>.test.ts` | `core.test.ts` · `index.test.ts` · `chrome.test.ts` · `tab-mark.test.ts` |
+| 테스트 | `<원본 파일>.test.ts` | `chrome.test.ts` · `dialogs.test.ts` 등. `core.test.ts` 는 `config.ts` · `plan.ts` · `store.ts` · `report.ts` 도 다루고, `index.test.ts` 는 조립한 확장(세션 · 명령 · 이벤트 · 도구)을 다룬다 |
 
 하네스는 `/browser-<동사>` 명령과 `browser_<동작>` 도구를 쓴다. Pi 1.12.0 · pi-browser-harness 0.19.2 에는 `bqa` · `browser-qa` · `browser_qa` 로 시작하는 이름이 없어 겹치지 않는다. 새 이름을 더할 때도 이 규칙을 따른다.
 
@@ -81,7 +86,7 @@ QA 를 시작하면 기존 도구 목록을 저장하고 아래 두 개만 모�
 | drag | `browser_drag_and_drop` | CSS 픽셀 좌표 4개, 중간 5단계 |
 | key | `browser_press_key` | Enter · Escape · Tab · Space · 방향키 · 영숫자 한 글자 |
 
-- type 은 포커스한 칸을 고정된 읽기 전용 식으로 판별한다. `type=password`, autocomplete 의 password · one-time-code · cc-, name · id 의 passw · pwd · otp · cvc · cvv · cardnum 이면 입력하지 않는다. 이 판별은 휴리스틱이라 이름이 다른 인증 칸은 놓칠 수 있다.
+- type 은 포커스한 칸을 고정된 읽기 전용 식으로 판별한다. `type=password`, autocomplete 의 password · one-time-code · cc-, name · id 의 passw · pwd · otp · cvc · cvv · cardnum · card-number · ccnum 이면 입력하지 않는다. 이 판별은 휴리스틱이라 이름이 다른 인증 칸은 놓칠 수 있다.
 - 로그인할 때 모델은 사용자가 준 테스트 아이디 · 이메일을 입력하고, 비밀번호 차례에서 일시 중지하도록 지시받는다.
 - `browser_execute_js` 는 이 판별 식과 아래의 고정된 탭 표시 식에만 쓴다. 모델이 식을 넘길 길은 없다.
 - 탭과 origin 을 확인할 때마다 제어 중인 탭에 QA 아이콘과 제목 앞 `[QA]` 를 붙인다. 페이지의 아이콘 링크와 제목만 바꾸며, 표시에 실패해도 조작은 실패로 세지 않는다.

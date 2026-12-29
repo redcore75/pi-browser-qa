@@ -10,7 +10,11 @@ English | [한국어](01_architecture.ko.md)
 
 | File | Responsibility |
 |---|---|
-| `extensions/core.ts` | Settings validation, test plan, budget, checkpoint storage, reports. Does not depend on Pi |
+| `extensions/core.ts` | The run state, limits, evidence IDs, origin comparison, and `clean()`. Does not depend on Pi |
+| `extensions/config.ts` | Settings validation. Does not depend on Pi |
+| `extensions/plan.ts` | The test plan, regression items, and a new run. Does not depend on Pi |
+| `extensions/store.ts` | Saves and reads runs in `.browser-qa`. Does not depend on Pi |
+| `extensions/report.ts` | The text of the Markdown report. Does not depend on Pi |
 | `extensions/index.ts` | Puts the parts below together. Tests pass in replacements for the real Chrome here |
 | `extensions/session.ts` | The one QA run of this Pi session: state, lock, start, and finish. Commands, events, and tools share it |
 | `extensions/commands.ts` | The `/bqa-*` commands and the approval dialog |
@@ -22,9 +26,10 @@ English | [한국어](01_architecture.ko.md)
 | `extensions/record.ts` | `browser_qa_record` |
 | `extensions/shared.ts` | The harness tools in use (`required`), and the rules given to the model |
 | `extensions/chrome.ts` | Finds and launches the dedicated test Chrome (or Edge or Chromium). Does not depend on Pi |
+| `extensions/cdp.ts` | One direct connection to Chrome, used by `dialogs.ts` and `tabs.ts`. Does not depend on Pi |
 | `extensions/dialogs.ts` | Answers the site's alert, confirm, prompt, and leave-page dialogs on the controlled tab. Does not depend on Pi |
 | `extensions/doctor.ts` | Checks the test environment step by step for `/bqa-doctor`. Does not depend on Pi |
-| `extensions/tabs.ts` | Closes tabs that earlier runs used. Does not depend on Pi |
+| `extensions/tabs.ts` | Closes tabs that earlier runs used, and checks whether a tab is in the test Chrome. Does not depend on Pi |
 | `extensions/wsl.ts` | On WSL, launches Chrome on Windows and relays the connection to it. The launch itself is shared with `chrome.ts`. Does not depend on Pi |
 | `extensions/harness.ts` | Starts the harness daemon so that it sees only the test Chrome, and connects without the saved browser profile. Does not depend on Pi |
 | `extensions/tab-mark.ts` | The icon and title mark on the controlled tab. Does not depend on Pi |
@@ -46,7 +51,7 @@ Every identifier starts with the namespace `browser-qa`, and separators follow t
 | Message customType | `browser-qa-<purpose>` | `browser-qa-checkpoint`, `browser-qa-recovery` |
 | Run records and default settings | The namespace itself | `.browser-qa/`, `browser-qa.json` |
 | Example settings | `<target>.json` | `generic`, `google-search` |
-| Tests | `<source file>.test.ts` | `core.test.ts`, `index.test.ts`, `chrome.test.ts`, `tab-mark.test.ts` |
+| Tests | `<source file>.test.ts` | `chrome.test.ts`, `dialogs.test.ts`, and so on. `core.test.ts` also covers `config.ts`, `plan.ts`, `store.ts`, and `report.ts`; `index.test.ts` covers the assembled extension (session, commands, events, tools) |
 
 The harness uses `/browser-<verb>` commands and `browser_<action>` tools. Pi 1.12.0 and pi-browser-harness 0.19.2 have no names starting with `bqa`, `browser-qa`, or `browser_qa`, so nothing collides. Follow these rules when adding a name.
 
@@ -81,7 +86,7 @@ When QA starts, the current tool list is saved and the model sees only the two t
 | drag | `browser_drag_and_drop` | Four CSS-pixel coordinates, five intermediate steps |
 | key | `browser_press_key` | Enter, Escape, Tab, Space, arrow keys, or one alphanumeric character |
 
-- type checks the focused field with a fixed, read-only expression. It refuses to type if the field has `type=password`, an autocomplete value containing password, one-time-code, or cc-, or a name or id containing passw, pwd, otp, cvc, cvv, or cardnum. This is a heuristic and can miss credential fields with other names.
+- type checks the focused field with a fixed, read-only expression. It refuses to type if the field has `type=password`, an autocomplete value containing password, one-time-code, or cc-, or a name or id containing passw, pwd, otp, cvc, cvv, cardnum, card-number, or ccnum. This is a heuristic and can miss credential fields with other names.
 - For a login, the model's instructions are to type the test ID or email the user gave, then pause for the password.
 - `browser_execute_js` is used only for that expression and the fixed tab-mark expressions below. The model has no way to pass its own.
 - After each tab and origin check, the controlled tab gets a QA icon and a `[QA]` title prefix. The mark changes only the icon links and the title in the page, and a failure to mark does not fail the operation.

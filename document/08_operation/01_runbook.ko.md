@@ -3,7 +3,7 @@
 [English](01_runbook.md) | 한국어
 
 - 구분 · 프로젝트
-- 상태 · 초안 (macOS 와 Pi 안에서의 전체 실행 미검증) · 최종 갱신 2026-12-29
+- 상태 · 초안 (macOS 와 Pi 안에서의 전체 실행 미검증) · 최종 갱신 2026-12-30
 - 대상 · Ubuntu 24.04 · macOS · Windows 에서 웹 QA 를 실행하는 사람
 
 ## 1. 설치
@@ -77,7 +77,7 @@ pi list
 
 ### 1.1 하네스 버전 확인
 
-이 확장은 pi-browser-harness 0.19.2 의 도구 17개를 쓴다([표준 아키텍처 §2](../00_architecture/01_architecture.ko.md#2-도구)). 다른 버전에서는 확인하지 않았다.
+이 확장은 pi-browser-harness 0.19.2 의 도구 18개를 쓴다([표준 아키텍처 §2](../00_architecture/01_architecture.ko.md#2-도구)). 다른 버전에서는 확인하지 않았다.
 
 1. `pi list` 에서 pi-browser-harness 항목의 소스를 본다. `npm:pi-browser-harness@0.19.2` 처럼 버전이 붙어 있어야 한다. 전역 설정 `~/.pi/agent/settings.json` 과, `--local` 로 설치했다면 작업 디렉터리의 `.pi/settings.json` 도 확인한다.
 2. 버전이 없거나(`npm:pi-browser-harness`) 다르면, 목록에 나온 소스 그대로 지우고 0.19.2 로 다시 설치한다.

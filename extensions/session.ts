@@ -1,9 +1,12 @@
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { budget, clean, newState, summary, type Config, type State, type Store } from './core.ts'
+import type { ChromeState } from './chrome.ts'
+import { budget, clean, summary, type Config, type State } from './core.ts'
 import { t } from './lang.ts'
+import { newState } from './plan.ts'
 import { own, required, rules } from './shared.ts'
+import type { Store } from './store.ts'
 
 /** 이 Pi 세션의 QA 실행 하나. 명령 · 이벤트 · 도구가 함께 쓴다. */
 export class Session {
@@ -18,14 +21,23 @@ export class Session {
   /** 실행이 멈추거나 끝날 때 할 일. 탭에 붙은 연결을 끊는다. */
   onStop = () => {}
   readonly pi: ExtensionAPI
-  readonly chrome: () => Promise<'existing' | 'launched'>
+  readonly chrome: () => Promise<ChromeState>
 
-  constructor(pi: ExtensionAPI, chrome: () => Promise<'existing' | 'launched'>) {
+  constructor(pi: ExtensionAPI, chrome: () => Promise<ChromeState>) {
     this.pi = pi
     this.chrome = chrome
   }
   harnessPath() {
     return this.pi.getAllTools().find((t) => t.name === 'browser_setup')?.sourceInfo?.path
+  }
+  /** 저장된 실행을 다시 읽는다. 실행 중이면 메모리의 상태가 최신이다. */
+  current() {
+    if (!this.lock) this.state = this.store.load()
+    return this.state
+  }
+  requireIdle(ctx: ExtensionContext) {
+    if (!ctx.isIdle()) throw Error(t('Run this when Pi is idle', 'Pi가 유휴 상태일 때 실행하세요'))
+    if (this.lock) throw Error(t('QA is already running', '현재 QA 실행 중'))
   }
   save() {
     if (this.state) this.store.save(this.state)
@@ -126,33 +138,35 @@ export class Session {
       this.release()
     }
   }
+  /** 저장된 실행을 시작하거나 재개할 수 없으면 이유를 던진다. */
+  private checkStart(s: State | null, resume: boolean): asserts s is State {
+    if (!s || s.status === 'completed')
+      throw Error(t('Create a new run with /bqa-setup', '/bqa-setup으로 새 실행을 구성하세요'))
+    if (!resume && s.status !== 'ready')
+      throw Error(t('Use /bqa-resume for an existing run', '기존 실행은 /bqa-resume 사용'))
+    if (resume && s.status === 'ready') throw Error(t('Use /bqa-start for a new run', '새 실행은 /bqa-start 사용'))
+    const available = new Set(this.pi.getAllTools().map((t) => t.name))
+    const missing = required.filter((n) => !available.has(n))
+    if (missing.length)
+      throw Error(
+        t('Missing harness tools: ', '하네스 도구 누락: ') +
+          missing.join(', ') +
+          t('; install the harness, then run /browser-setup', '; 설치 후 /browser-setup'),
+      )
+    if (resume && budget(s))
+      throw Error(
+        t(
+          'The existing run has used up its limits. Create a new run with /bqa-setup.',
+          '기존 실행의 예산이 종료되었습니다. /bqa-setup으로 새 실행을 만드세요.',
+        ),
+      )
+  }
   async start(ctx: ExtensionContext, resume: boolean, confirmed = false) {
-    if (!ctx.isIdle()) throw Error(t('Run this when Pi is idle', 'Pi가 유휴 상태일 때 실행하세요'))
-    if (this.lock) throw Error(t('QA is already running', '현재 QA 실행 중'))
+    this.requireIdle(ctx)
     this.acquire()
     try {
       this.state = this.store.load()
-      if (!this.state || this.state.status === 'completed')
-        throw Error(t('Create a new run with /bqa-setup', '/bqa-setup으로 새 실행을 구성하세요'))
-      if (!resume && this.state.status !== 'ready')
-        throw Error(t('Use /bqa-resume for an existing run', '기존 실행은 /bqa-resume 사용'))
-      if (resume && this.state.status === 'ready')
-        throw Error(t('Use /bqa-start for a new run', '새 실행은 /bqa-start 사용'))
-      const available = new Set(this.pi.getAllTools().map((t) => t.name))
-      const missing = required.filter((n) => !available.has(n))
-      if (missing.length)
-        throw Error(
-          t('Missing harness tools: ', '하네스 도구 누락: ') +
-            missing.join(', ') +
-            t('; install the harness, then run /browser-setup', '; 설치 후 /browser-setup'),
-        )
-      if (resume && budget(this.state))
-        throw Error(
-          t(
-            'The existing run has used up its limits. Create a new run with /bqa-setup.',
-            '기존 실행의 예산이 종료되었습니다. /bqa-setup으로 새 실행을 만드세요.',
-          ),
-        )
+      this.checkStart(this.state, resume)
       if (
         !confirmed &&
         ctx.hasUI &&

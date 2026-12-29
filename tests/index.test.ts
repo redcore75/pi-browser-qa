@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { WatchDialogs } from '../extensions/dialogs.ts'
 import type { OldTab } from '../extensions/tabs.ts'
 import { createExtension } from '../extensions/index.ts'
-import { Store } from '../extensions/core.ts'
+import { Store } from '../extensions/store.ts'
 import { MARK_ID, markTab, unmarkTab } from '../extensions/tab-mark.ts'
 delete process.env.BROWSER_QA_LANG
 const names = [
@@ -58,15 +58,14 @@ function fixture() {
     setActiveTools: (a: string[]) => (active = a),
     sendUserMessage: (s: string) => prompts.push(s),
   }
-  createExtension(
-    pi,
-    () => chrome(),
-    () => bypass(),
-    (...a) => watch(...a),
-    (tabs) => closeOld(tabs),
-    (id) => inChrome(id),
-    () => wsl,
-  )
+  createExtension(pi, {
+    chrome: () => chrome(),
+    bypass: () => bypass(),
+    watch: (...a) => watch(...a),
+    closeOld: (tabs) => closeOld(tabs),
+    inChrome: (id) => inChrome(id),
+    wsl: () => wsl,
+  })
   const ctx: any = {
     cwd,
     isIdle: () => true,

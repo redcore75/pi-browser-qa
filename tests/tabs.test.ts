@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { closeTabs, hasTab } from '../extensions/tabs.ts'
-import type { Socket } from '../extensions/dialogs.ts'
+import type { Socket } from '../extensions/cdp.ts'
 
 function fake(targets: object[] | null) {
   const sent: any[] = []

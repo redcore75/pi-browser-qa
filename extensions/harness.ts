@@ -1,17 +1,16 @@
 import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { chromeUrl, testDir } from './chrome.ts'
+import { chromeUrl, sleep, testDir, type Env } from './chrome.ts'
 
 /** 저장된 프로필 없이 연결하게 하고, 되돌리는 함수를 준다. 인자는 하네스 확장 파일의 경로다. */
 export type BypassProfile = (harness: string | undefined) => Promise<(() => void) | null>
 export interface BypassDeps {
-  env: Record<string, string | undefined>
+  env: Env
   wsUrl: () => Promise<string | undefined>
   /** 하네스의 데몬을 띄운다. 인자는 하네스 확장 파일의 경로다. */
   ensureDaemon: (harness: string) => Promise<boolean>
 }
-type Env = Record<string, string | undefined>
 /**
  * 하네스의 데몬은 연결할 때마다 이 사용자의 브라우저가 남긴 DevToolsActivePort 를 9222 보다 먼저 본다.
  * 그대로 띄우면 평소 쓰는 Chrome 에 연결될 수 있으므로 테스트용 디렉터리만 보이게 한다.
@@ -40,7 +39,7 @@ export async function startDaemon(m: any, dir: string, start: Start = detached):
   const until = Date.now() + 10_000
   while (Date.now() < until) {
     if (await m.isDaemonRunning()) return true
-    await new Promise((done) => setTimeout(done, 200))
+    await sleep(200)
   }
   return false
 }

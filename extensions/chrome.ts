@@ -4,7 +4,10 @@ import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
 import { t } from './lang.ts'
 
-type Env = Record<string, string | undefined>
+export type Env = Record<string, string | undefined>
+/** 이미 떠 있던 Chrome 인지, 이번에 띄웠는지 */
+export type ChromeState = 'existing' | 'launched'
+export const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 /** 브라우저를 띄우는 데 필요한 것. WSL 에서도 같이 쓴다. */
 export interface Launcher {
   isExecutable: (path: string) => Promise<boolean>
@@ -22,7 +25,7 @@ export interface ChromeDeps extends Launcher {
   /** 빈 포트로 띄워 둔 테스트용 Chrome 이 응답하는지 */
   testChrome: () => Promise<boolean>
   /** WSL 에서 Windows 의 Chrome 을 찾거나 띄운다. */
-  wsl: () => Promise<'existing' | 'launched'>
+  wsl: () => Promise<ChromeState>
 }
 const WAIT_MS = 30000
 const PORT_FILE = 'DevToolsActivePort'
@@ -166,7 +169,7 @@ export const launcher: Launcher = {
       child.on('error', fail)
       child.unref()
     }),
-  sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+  sleep,
   now: Date.now,
 }
 
@@ -223,7 +226,7 @@ const system = (): ChromeDeps => ({
 /**
  * 연결할 Chrome 이 없을 때만 테스트 전용 프로필로 띄우고, 그 Chrome 이 적은 주소로만 연결한다.
  */
-export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing' | 'launched'> {
+export async function ensureChrome(d: ChromeDeps = system()): Promise<ChromeState> {
   // 사용자가 연결 대상을 직접 지정했으면 하네스에 맡긴다.
   if (d.env.BU_CDP_WS?.trim()) return 'existing'
   if (await d.testChrome()) return 'existing'

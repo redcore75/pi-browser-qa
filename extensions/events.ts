@@ -1,9 +1,10 @@
 import { join } from 'node:path'
-import { budget, clean, Store } from './core.ts'
+import { budget, clean } from './core.ts'
 import type { BypassProfile } from './harness.ts'
 import { t } from './lang.ts'
 import type { Session } from './session.ts'
 import { own, required, rules } from './shared.ts'
+import { Store } from './store.ts'
 
 /** Pi 이벤트에 맞춰 실행을 지키고, 이어 가고, 멈춘다. */
 export function registerEvents(q: Session, bypass: BypassProfile, wsl: () => boolean) {

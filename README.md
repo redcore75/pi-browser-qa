@@ -8,7 +8,7 @@ Output is in English. To get dialogs, notices, and reports in Korean, start Pi w
 
 | Path | Contents |
 |---|---|
-| `extensions/` | The Pi extension. `core.ts` handles settings, state, storage, and reports; `index.ts` puts the parts together: commands, events, and tools each have their own file; `chrome.ts` launches Chrome; `tab-mark.ts` marks the controlled tab; `lang.ts` picks the output language |
+| `extensions/` | The Pi extension. `index.ts` puts the parts together; what each file does is in the [architecture document](document/00_architecture/01_architecture.md#1-layout) |
 | `skills/browser-qa/` | QA rules the model follows |
 | `examples/` | Example settings files |
 | `tests/` | Unit tests and an integration test with a mock model and mock harness |
@@ -21,7 +21,7 @@ pi install npm:pi-browser-harness@0.19.2
 pi install git:github.com/redcore75/pi-browser-qa
 ```
 
-To install from an archive or prepare a settings file, see the [operation runbook](document/08_operation/01_runbook.md). Open Pi in a separate working directory for each site you test, then ask in plain language. If no test Chrome is running, one is launched for you.
+To install from an archive or prepare a settings file, see the [operation runbook](document/08_operation/01_runbook.md). Open Pi in a separate working directory for each site you test, then ask in plain language. If no test Chrome is running, one is launched for you; in WSL, that is Chrome on Windows. On a new computer, run `/bqa-doctor` first to check that Chrome and the harness work.
 
 ```text
 Go to https://www.google.com/, search for "Seoul weather", and test that results appear
