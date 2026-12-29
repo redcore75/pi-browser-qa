@@ -232,6 +232,41 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
     store = new Store(join(ctx.cwd, '.browser-qa'))
     state = store.load()
   })
+  /** 주소와 목표를 보여 주고 승인을 받는다. */
+  const approve = (ctx: ExtensionContext, c: Config) =>
+    ctx.ui.confirm(
+      t('Start web QA', '웹 QA 시작'),
+      c.url +
+        '\n' +
+        (c.objectives.length
+          ? c.objectives.map((g) => '- ' + g.title + ' → ' + g.expected).join('\n')
+          : t('- Basic checks', '- 기본 점검 항목')) +
+        t('\nApproved test target, no payments. Start?', '\n승인된 테스트 대상, 결제 금지. 시작할까요?'),
+    )
+  /** "URL 할 일" 한 줄을 설정으로 바꾼다. 할 일은 줄마다 목표 하나다. */
+  function request(line: string): Config {
+    const [, url, rest] = line.match(/^(https?:\/\/\S+)\s*([\s\S]*)$/i) ?? []
+    if (!url)
+      throw Error(
+        t(
+          'A request starts with a URL: /bqa-start https://your-site.example/ what to test',
+          '주소로 시작해야 합니다: /bqa-start https://your-site.example/ 테스트할 내용',
+        ),
+      )
+    const goals = rest
+      .split('\n')
+      .map((x) => x.trim())
+      .filter(Boolean)
+    // 조용히 잘리면 사용자가 부탁한 것과 다른 테스트가 되므로 거부한다.
+    if (goals.length > 12 || goals.some((x) => x.length > 200))
+      throw Error(
+        t(
+          'Too long: up to 12 lines, 200 characters each. Use a settings file for more',
+          '너무 깁니다: 최대 12줄, 한 줄에 200자. 더 필요하면 설정 파일을 쓰세요',
+        ),
+      )
+    return config({ url, objectives: goals })
+  }
   function setup(c: Config, basic = true) {
     acquire()
     try {
@@ -267,7 +302,20 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
       )
     },
   )
-  cmd('bqa-start', t('Start a new QA run', '새 QA 실행 시작'), async (_, ctx) => start(ctx, false))
+  cmd(
+    'bqa-start',
+    t('/bqa-start [URL what to test]: start a new QA run', '/bqa-start [주소 테스트할 내용]: 새 QA 실행 시작'),
+    async (args, ctx) => {
+      const line = args.trim()
+      if (!line) return start(ctx, false)
+      if (!ctx.isIdle()) throw Error(t('Run this when Pi is idle', 'Pi가 유휴 상태일 때 실행하세요'))
+      if (lock) throw Error(t('QA is already running', '현재 QA 실행 중'))
+      const c = request(line)
+      if (ctx.hasUI && !(await approve(ctx, c))) return
+      setup(c, !c.objectives.length)
+      await start(ctx, false, true)
+    },
+  )
   cmd('bqa-resume', t('Resume the saved run (keeps its limits)', '저장된 실행 재개 (기존 제한 유지)'), async (_, ctx) =>
     start(ctx, true),
   )
@@ -547,17 +595,8 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
           )
         if (!ctx.hasUI)
           throw Error('Cannot show a confirmation dialog. The user must start with /bqa-setup and /bqa-start')
-        const goals = c.objectives.length
-          ? c.objectives.map((g) => '- ' + g.title + ' → ' + g.expected).join('\n')
-          : t('- Basic checks', '- 기본 점검 항목')
-        const yes = await ctx.ui.confirm(
-          t('Start web QA', '웹 QA 시작'),
-          c.url +
-            '\n' +
-            goals +
-            t('\nApproved test target, no payments. Start?', '\n승인된 테스트 대상, 결제 금지. 시작할까요?'),
-        )
-        if (!yes) return textResult('The user declined. Do not call this again; ask what to change.')
+        if (!(await approve(ctx, c)))
+          return textResult('The user declined. Do not call this again; ask what to change.')
         requested = c
         return { ...textResult('Approved. QA starts when this response ends.'), terminate: true }
       } catch (e) {

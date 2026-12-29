@@ -27,6 +27,12 @@ pi install git:github.com/redcore75/pi-browser-qa
 https://www.google.com/ 에서 '서울 날씨'를 검색해서 결과가 나오는지 테스트해줘
 ```
 
+문장으로 부탁해도 모델이 QA 를 시작하지 않으면 명령 한 줄에 주소와 할 일을 함께 적는다. 모델과 관계없이 시작된다.
+
+```text
+/bqa-start https://www.google.com/ '서울 날씨'를 검색해서 결과가 나오는지 확인
+```
+
 주소와 확인할 내용을 보여 주는 창에서 승인하면 QA 가 시작되고, 끝나면 보고서 위치가 표시된다. 같은 테스트를 설정 파일로 반복할 때는 명령을 쓴다.
 
 ```text

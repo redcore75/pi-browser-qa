@@ -211,7 +211,9 @@ You can also ask in plain language, without a settings file. In that case only w
 Go to https://www.google.com/, search for "Seoul weather", and test that results appear
 ```
 
-- If the model operates the browser directly instead of starting QA, press Escape and use the commands above. Such actions have no QA records or limits.
+- If the model operates the browser directly instead of starting QA, press Escape and start with one line: `/bqa-start https://www.google.com/ search for "Seoul weather"`. It does not depend on the model. Actions outside QA have no records or limits.
+- Do not put passwords in the request; goals are saved in the run records.
+- If the harness asks which browser profile to use, do not pick your everyday one. If one is already selected and QA cannot open a window in it, run `/browser-profile` and choose Clear selection.
 - When QA ends or pauses, the status and report location are shown. If a paused run can continue, the notice also says how: `/bqa-resume`, or a reply that you are done.
 
 - If the harness is not connected yet, QA connects it in its first step. This may open a GitHub tab to test the connection.
@@ -251,7 +253,8 @@ In Windows PowerShell, run `$env:BROWSER_QA_LANG = "ko"` first, then start Pi.
 |---|---|
 | `/bqa-setup [JSON path or URL]` | Create a new run |
 | `/bqa-plan` | List the test items |
-| `/bqa-start` | Confirm, then run. Launches Chrome if none is available |
+| `/bqa-start` | Confirm, then run what `/bqa-setup` prepared. Launches Chrome if none is available |
+| `/bqa-start <URL> [what to test]` | Set up and start in one line. Each line of the request is one goal (up to 12, 200 characters each); with only a URL, the basic items are tested |
 | `/bqa-status` | Show the checkpoint |
 | `/bqa-pause` | Pause |
 | `/bqa-resume` | Continue with the existing budget and state |

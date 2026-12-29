@@ -27,6 +27,12 @@ To install from an archive or prepare a settings file, see the [operation runboo
 Go to https://www.google.com/, search for "Seoul weather", and test that results appear
 ```
 
+If the model does not start QA from a sentence, put the address and the request in one command. This does not depend on the model.
+
+```text
+/bqa-start https://www.google.com/ search for "Seoul weather" and check that results appear
+```
+
 A dialog shows the address and what will be checked. QA starts once you approve it, and the report location is shown when it ends. To repeat the same test from a settings file, use the commands instead.
 
 ```text

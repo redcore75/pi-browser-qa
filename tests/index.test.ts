@@ -728,3 +728,54 @@ test('a paused run tells the user how to continue, and does not when it cannot',
     f.cleanup()
   }
 })
+test('one line with a URL and a request starts QA without the model choosing a tool', async () => {
+  const { f, asked } = withConfirm(true)
+  try {
+    await f.command(
+      'bqa-start',
+      'https://shop.test/  search for shoes and open the first result\n check the cart page ',
+    )
+    assert.equal(asked.length, 1)
+    assert.match(asked[0], /https:\/\/shop\.test\//)
+    assert.match(asked[0], /search for shoes/)
+    const s = f.store.load()!
+    assert.equal(s.status, 'running')
+    assert.deepEqual(
+      s.cases.map((c) => c.title),
+      ['search for shoes and open the first result', 'check the cart page'],
+    )
+    assert.equal(f.prompts.length, 1)
+    await f.command('bqa-start', 'https://other.test/ x')
+    assert.match(f.notices.at(-1)!, /already running/)
+    assert.equal(f.store.load()?.id, s.id)
+  } finally {
+    f.cleanup()
+  }
+})
+test('one line with only a URL runs the basic checks; a refusal keeps the earlier run', async () => {
+  const yes = withConfirm(true)
+  const no = withConfirm(false)
+  try {
+    await yes.f.command('bqa-start', 'https://shop.test/')
+    assert.equal(yes.f.store.load()?.cases.length, 5)
+    await no.f.command('bqa-setup', 'https://game.test/')
+    const id = no.f.store.load()!.id
+    await no.f.command('bqa-start', 'https://shop.test/ search')
+    assert.equal(no.f.store.load()?.id, id)
+    assert.equal(no.f.store.load()?.status, 'ready')
+    assert.equal(no.f.prompts.length, 0)
+    for (const [arg, message] of [
+      ['search for shoes', /starts with a URL/],
+      ['https://shop.test/?q=1 search', /query/],
+      ['https://shop.test/ ' + 'x'.repeat(201), /200/],
+      ['https://shop.test/ ' + 'x\n'.repeat(13), /12/],
+    ] as const) {
+      await no.f.command('bqa-start', arg)
+      assert.match(no.f.notices.at(-1)!, message)
+    }
+    assert.equal(no.asked.length, 1)
+  } finally {
+    yes.f.cleanup()
+    no.f.cleanup()
+  }
+})

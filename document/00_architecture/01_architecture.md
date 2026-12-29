@@ -105,7 +105,7 @@ Outside a QA run, the model can see `browser_qa_start`. When the user gives an a
 - If goals are given, only those are tested; otherwise the five basic items are. `/bqa-setup` still adds goals to the basic items.
 - When the user says to continue, or that a login is done, the model calls `browser_qa_resume`. The paused run goes on in its saved tab with its results and limits. There is no second dialog, because the address and goals were already approved. If the harness reports that the tab is gone or belongs to another session, a new tab is opened in the same run; results are kept, but the site may ask for a login again. Other errors do not replace the tab.
 - If a paused run on the same origin can still continue, `browser_qa_start` does not start; it points the model to `browser_qa_resume` and lists the remaining goals, so that a request for a different test is not taken as a resume. A new run needs `restart: true`. This is because a new run opens a new tab, and a site that keeps its login per tab would ask for it again.
-- Whether the model picks these tools depends on the model. If it does not, use the commands.
+- Whether the model picks these tools depends on the model. If it does not, `/bqa-start <URL> [what to test]` does the same without the model: same dialog, same plan rule, and no change to the saved run if declined.
 
 ### 2.4 Automatic Chrome launch
 

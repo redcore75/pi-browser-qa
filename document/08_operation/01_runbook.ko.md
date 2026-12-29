@@ -211,7 +211,9 @@ pi --browser-namespace browser-qa-google-search
 https://www.google.com/ 에서 '서울 날씨'를 검색해서 결과가 나오는지 테스트해줘
 ```
 
-- 문장 요청이 QA 로 시작되지 않고 모델이 브라우저를 직접 조작하면 Escape 로 멈추고 위 명령을 쓴다. 이때의 조작에는 QA 기록과 제한이 없다.
+- 문장 요청이 QA 로 시작되지 않고 모델이 브라우저를 직접 조작하면 Escape 로 멈추고 한 줄로 시작한다: `/bqa-start https://www.google.com/ '서울 날씨' 검색`. 모델과 관계없이 시작된다. QA 밖의 조작에는 기록과 제한이 없다.
+- 요청에 비밀번호를 적지 않는다. 목표는 실행 기록에 저장된다.
+- 하네스가 어느 브라우저 프로필을 쓸지 물으면 평소 쓰는 프로필을 고르지 않는다. 이미 골라서 QA 가 창을 열지 못하면 `/browser-profile` 에서 Clear selection 을 고른다.
 - QA 가 끝나거나 멈추면 상태와 보고서 위치가 표시된다. 이어 갈 수 있으면 방법도 함께 나온다: `/bqa-resume` 을 입력하거나 다 했다고 답한다.
 
 - 하네스가 아직 연결되지 않았으면 QA 첫 단계에서 자동으로 연결한다. 이때 연결 확인용 GitHub 탭이 열릴 수 있다.
@@ -251,7 +253,8 @@ Windows PowerShell 에서는 `$env:BROWSER_QA_LANG = "ko"` 를 먼저 실행하�
 |---|---|
 | `/bqa-setup [JSON 경로 또는 URL]` | 새 실행 생성 |
 | `/bqa-plan` | 테스트 항목 조회 |
-| `/bqa-start` | 확인 후 실행. Chrome 이 없으면 띄운다 |
+| `/bqa-start` | `/bqa-setup` 으로 준비한 것을 확인 후 실행. Chrome 이 없으면 띄운다 |
+| `/bqa-start <URL> [테스트할 내용]` | 한 줄로 준비하고 시작. 내용은 줄마다 목표 하나(최대 12개, 각 200자). 주소만 쓰면 기본 항목을 테스트 |
 | `/bqa-status` | 체크포인트 조회 |
 | `/bqa-pause` | 일시 중지 |
 | `/bqa-resume` | 기존 예산 · 상태로 계속 |
