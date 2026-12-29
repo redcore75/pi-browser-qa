@@ -26,7 +26,7 @@ npm run format     # apply formatting
 2. Check the dedicated tab and the origin before operating or reading a page. Do not add anything that skips this check.
 3. Do not write the full raw DOM, response bodies, or credentials to disk. Pass every external string you store through `clean()`.
 4. Do not record an item as passed if it was not run. Do not put scores in reports.
-5. When adding or removing a harness tool, update `required` in `extensions/index.ts` and the mock tool lists in `tests/` together.
+5. When adding or removing a harness tool, update `required` in `extensions/shared.ts` and the mock tool lists in `tests/` together.
 6. When you change code, update the affected `document/` files in the same task.
 
 ## Language

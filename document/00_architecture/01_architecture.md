@@ -11,7 +11,16 @@ English | [한국어](01_architecture.ko.md)
 | File | Responsibility |
 |---|---|
 | `extensions/core.ts` | Settings validation, test plan, budget, checkpoint storage, reports. Does not depend on Pi |
-| `extensions/index.ts` | The `/bqa-*` Pi commands, event handling, and three tools for the model |
+| `extensions/index.ts` | Puts the parts below together. Tests pass in replacements for the real Chrome here |
+| `extensions/session.ts` | The one QA run of this Pi session: state, lock, start, and finish. Commands, events, and tools share it |
+| `extensions/commands.ts` | The `/bqa-*` commands and the approval dialog |
+| `extensions/events.ts` | Pi events: blocks other tools during QA, continues, pauses, and recovers after compaction |
+| `extensions/start-tools.ts` | `browser_qa_start` and `browser_qa_resume` |
+| `extensions/page.ts` | `browser_qa_page`: observing, operating, and screenshots |
+| `extensions/tab-control.ts` | Opens the dedicated tab, checks the tab and origin before each operation, and answers site dialogs |
+| `extensions/diagnostics.ts` | Collects console and network samples |
+| `extensions/record.ts` | `browser_qa_record` |
+| `extensions/shared.ts` | The harness tools in use (`required`), and the rules given to the model |
 | `extensions/chrome.ts` | Finds and launches the dedicated test Chrome (or Edge or Chromium). Does not depend on Pi |
 | `extensions/dialogs.ts` | Answers the site's alert, confirm, prompt, and leave-page dialogs on the controlled tab. Does not depend on Pi |
 | `extensions/doctor.ts` | Checks the test environment step by step for `/bqa-doctor`. Does not depend on Pi |

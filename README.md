@@ -8,7 +8,7 @@ Output is in English. To get dialogs, notices, and reports in Korean, start Pi w
 
 | Path | Contents |
 |---|---|
-| `extensions/` | The Pi extension. `core.ts` handles settings, state, storage, and reports; `index.ts` handles commands, events, and tools; `chrome.ts` launches Chrome; `tab-mark.ts` marks the controlled tab; `lang.ts` picks the output language |
+| `extensions/` | The Pi extension. `core.ts` handles settings, state, storage, and reports; `index.ts` puts the parts together: commands, events, and tools each have their own file; `chrome.ts` launches Chrome; `tab-mark.ts` marks the controlled tab; `lang.ts` picks the output language |
 | `skills/browser-qa/` | QA rules the model follows |
 | `examples/` | Example settings files |
 | `tests/` | Unit tests and an integration test with a mock model and mock harness |

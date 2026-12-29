@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromeUrl, testDir } from './chrome.ts'
 
+/** 저장된 프로필 없이 연결하게 하고, 되돌리는 함수를 준다. 인자는 하네스 확장 파일의 경로다. */
+export type BypassProfile = (harness: string | undefined) => Promise<(() => void) | null>
 export interface BypassDeps {
   env: Record<string, string | undefined>
   wsUrl: () => Promise<string | undefined>

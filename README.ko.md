@@ -8,7 +8,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `extensions/` | Pi 확장. `core.ts` 는 설정 · 상태 · 저장 · 보고서, `index.ts` 는 명령 · 이벤트 · 도구, `chrome.ts` 는 Chrome 자동 실행, `tab-mark.ts` 는 제어 중인 탭 표시, `lang.ts` 는 출력 언어 |
+| `extensions/` | Pi 확장. `core.ts` 는 설정 · 상태 · 저장 · 보고서, `index.ts` 는 조립(명령 · 이벤트 · 도구는 각각 다른 파일), `chrome.ts` 는 Chrome 자동 실행, `tab-mark.ts` 는 제어 중인 탭 표시, `lang.ts` 는 출력 언어 |
 | `skills/browser-qa/` | 모델이 따르는 QA 진행 규칙 |
 | `examples/` | 설정 예제 |
 | `tests/` | 단위 테스트, 모의 모델 · 하네스 통합 테스트 |

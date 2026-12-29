@@ -11,7 +11,16 @@
 | 파일 | 책임 |
 |---|---|
 | `extensions/core.ts` | 설정 검증, 테스트 계획, 예산, 체크포인트 저장, 보고서. Pi 에 의존하지 않는다 |
-| `extensions/index.ts` | Pi 명령 `/bqa-*`, 이벤트 처리, 모델용 도구 3개 |
+| `extensions/index.ts` | 아래 조각을 조립한다. 테스트는 여기에 실제 Chrome 대신 쓸 것을 넣는다 |
+| `extensions/session.ts` | 이 Pi 세션의 QA 실행 하나: 상태 · 잠금 · 시작 · 종료. 명령 · 이벤트 · 도구가 함께 쓴다 |
+| `extensions/commands.ts` | `/bqa-*` 명령과 승인 확인 창 |
+| `extensions/events.ts` | Pi 이벤트: QA 중 다른 도구 차단, 이어 가기, 일시 중지, 압축 뒤 복구 |
+| `extensions/start-tools.ts` | `browser_qa_start` · `browser_qa_resume` |
+| `extensions/page.ts` | `browser_qa_page`: 관찰 · 조작 · 스크린샷 |
+| `extensions/tab-control.ts` | 전용 탭 열기, 조작 전 탭 · origin 확인, 사이트 창 응답 |
+| `extensions/diagnostics.ts` | 콘솔 · 네트워크 표본 수집 |
+| `extensions/record.ts` | `browser_qa_record` |
+| `extensions/shared.ts` | 쓰는 하네스 도구(`required`)와 모델에 주는 규칙 |
 | `extensions/chrome.ts` | 테스트 전용 Chrome(없으면 Edge · Chromium) 찾기 · 자동 실행. Pi 에 의존하지 않는다 |
 | `extensions/dialogs.ts` | 제어 중인 탭에서 사이트의 alert · confirm · prompt · 페이지 나가기 창에 답한다. Pi 에 의존하지 않는다 |
 | `extensions/doctor.ts` | `/bqa-doctor` 의 단계별 환경 확인. Pi 에 의존하지 않는다 |
