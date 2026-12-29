@@ -1,37 +1,47 @@
 # pi-browser-qa
 
-웹사이트(웹게임 포함)를 실제 Chrome 화면에서 조작하며 QA 하고, 결과를 디스크에 남기는 Pi 확장 · Skill 패키지다. Pi 1.12.0 + pi-browser-harness 0.19.2 를 전제로 한다. 모델은 Pi 에서 선택한 것을 그대로 사용한다(도구 호출 지원 필요). 서버 코드 · DB · 내부 API 는 건드리지 않는다. 현재 0.1.0 초기 검증판이다.
+English | [한국어](README.ko.md)
 
-| 경로 | 내용 |
+A Pi extension and skill package that tests websites, including web games, by operating them in a real Chrome window and saving the results to disk. It requires Pi 1.12.0 and pi-browser-harness 0.19.2. It uses whichever model you have selected in Pi, as long as that model supports tool calling. It does not touch server code, databases, or internal APIs. This is 0.1.0, an early release that is still being verified.
+
+Commands, dialogs, reports, and the documents under `document/` are in Korean.
+
+| Path | Contents |
 |---|---|
-| `extensions/` | Pi 확장. `core.ts` 는 설정 · 상태 · 저장 · 보고서, `index.ts` 는 명령 · 이벤트 · 도구, `chrome.ts` 는 Chrome 자동 실행 |
-| `skills/browser-qa/` | 모델이 따르는 QA 진행 규칙 |
-| `examples/` | 설정 예제 |
-| `tests/` | 단위 테스트, 모의 모델 · 하네스 통합 테스트 |
-| `document/` | 구조 · 검증 · 운영 문서 |
+| `extensions/` | The Pi extension. `core.ts` handles settings, state, storage, and reports; `index.ts` handles commands, events, and tools; `chrome.ts` launches Chrome |
+| `skills/browser-qa/` | QA rules the model follows |
+| `examples/` | Example settings files |
+| `tests/` | Unit tests and an integration test with a mock model and mock harness |
+| `document/` | Architecture, verification, and operation documents |
 
-## 빠른 시작
+## Quick start
 
 ```bash
 pi install npm:pi-browser-harness@0.19.2
 pi install git:github.com/redcore75/pi-browser-qa
 ```
 
-압축 파일로 설치하는 방법과 설정 파일 준비는 [운영 런북](document/08_operation/01_운영_런북.md)을 따른다. 대상별 작업 디렉터리에서 Pi 를 열고 실행한다. 테스트용 Chrome 이 없으면 `/bqa-start` 가 띄운다.
+To install from an archive or prepare a settings file, see the [operation runbook](document/08_operation/01_운영_런북.md) (Korean). Open Pi in a separate working directory for each site you test, then ask in plain language. If no test Chrome is running, one is launched for you.
+
+```text
+Go to https://www.google.com/, search for "Seoul weather", and test that results appear
+```
+
+A dialog shows the address and what will be checked. QA starts once you approve it, and the report location is shown when it ends. To repeat the same test from a settings file, use the commands instead.
 
 ```text
 /bqa-setup browser-qa.json
 /bqa-start
 ```
 
-테스트 전용 계정과 Chrome 프로필만 사용한다.
+Use only test accounts and a dedicated Chrome profile.
 
-## 개발
+## Development
 
 ```bash
 npm install
-npm run check      # 형식 · 타입 · 단위 테스트 · 문서 링크
-npm run test:rpc   # 실제 Pi + 모의 모델 · 하네스 통합 테스트
+npm run check      # formatting, types, unit tests, document links
+npm run test:rpc   # integration test: real Pi with a mock model and mock harness
 ```
 
-작업 절차는 [AGENTS.md](AGENTS.md), 전체 문서는 [문서 인덱스](document/00_INDEX.md)에서 확인한다.
+See [AGENTS.md](AGENTS.md) for the working rules and the [document index](document/00_INDEX.md) for all documents (both in Korean).

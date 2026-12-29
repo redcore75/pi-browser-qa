@@ -22,6 +22,7 @@
     "tests",
     "document",
     "README.md",
+    "README.ko.md",
     "AGENTS.md",
     "tsconfig.json"
   ],
