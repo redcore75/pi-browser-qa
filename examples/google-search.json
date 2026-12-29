@@ -1,8 +1,6 @@
 {
-  "mode": "web",
   "name": "Google search",
   "url": "https://www.google.com/",
-  "profile": "task",
   "durationMinutes": 5,
   "maxActions": 20,
   "maxRounds": 3,

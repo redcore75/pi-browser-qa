@@ -125,7 +125,6 @@ test('QA lifecycle, browser adapter, compaction, pause/resume and report', async
     assert.equal(f.events.tool_call({ toolName: 'bash' }).block, true)
     await f.tool('browser_qa_page', { op: 'open' })
     const obs = f.text(await f.tool('browser_qa_page', { op: 'observe' })).match(/관찰 ID: (\w+)/)![1]
-    assert.equal(f.store.load()?.genre, 'slg')
     await f.tool('browser_qa_record', { op: 'case', id: 'Q1', result: 'pass', evidence: '관찰 ' + obs })
     f.events.session_before_compact()
     f.events.session_compact()
@@ -268,11 +267,10 @@ test('regression setup carries previous failures of the same origin', async () =
   try {
     await f.tool('browser_qa_record', { op: 'case', id: 'Q3', result: 'fail', evidence: obs })
     await f.command('bqa-stop')
-    writeFileSync(join(f.cwd, 'reg.json'), JSON.stringify({ url: 'https://game.test/', profile: 'regression' }))
+    writeFileSync(join(f.cwd, 'reg.json'), JSON.stringify({ url: 'https://game.test/', regression: true }))
     await f.command('bqa-setup', 'reg.json')
     const s = f.store.load()!
-    assert.equal(s.config.profile, 'regression')
-    assert.ok(s.cases.some((c) => c.title === '회귀: 핵심 플레이 루프'))
+    assert.ok(s.cases.some((c) => c.title === '회귀: 핵심 기능 흐름'))
   } finally {
     f.cleanup()
   }
@@ -306,27 +304,6 @@ test('drag, select and check map to harness tools', async () => {
     await f.tool('browser_qa_page', { op: 'check', ref: 'e5', checked: true })
     assert.deepEqual(f.args.browser_set_checked, { ref: 'e5', checked: true })
     assert.match(f.text(await f.tool('browser_qa_page', { op: 'check', ref: 'e5' })), /QA 오류/)
-  } finally {
-    f.cleanup()
-  }
-})
-test('web mode skips genre detection and uses web wording', async () => {
-  const f = fixture()
-  try {
-    writeFileSync(join(f.cwd, 'web.json'), JSON.stringify({ url: 'https://game.test/', mode: 'web' }))
-    await f.command('bqa-setup', 'web.json')
-    await f.command('bqa-start')
-    assert.match(f.prompts[0], /웹 QA/)
-    assert.doesNotMatch(f.prompts[0], /웹게임/)
-    await f.tool('browser_qa_page', { op: 'open' })
-    await f.tool('browser_qa_page', { op: 'observe' })
-    const s = f.store.load()!
-    assert.equal(s.genre, 'unknown')
-    assert.ok(s.cases.some((c) => c.title === '입력 검증'))
-    assert.match(
-      f.text(await f.tool('browser_qa_record', { op: 'genre', genre: 'slg', evidence: 'x' })),
-      /QA 기록 오류/,
-    )
   } finally {
     f.cleanup()
   }
@@ -395,6 +372,23 @@ test('open connects the harness once when it is not connected yet', async () => 
     await f.tool('browser_qa_page', { op: 'open' })
     assert.deepEqual(f.calls, ['browser_new_tab', 'browser_setup', 'browser_new_tab', 'browser_current_tab'])
     assert.equal(f.store.load()?.targetId, 'test-tab')
+  } finally {
+    f.cleanup()
+  }
+})
+test('setup accepts an old config file and says which settings it ignored', async () => {
+  const f = fixture()
+  try {
+    writeFileSync(
+      join(f.cwd, 'old.json'),
+      JSON.stringify({ url: 'https://game.test/', mode: 'game', profile: 'casual' }),
+    )
+    await f.command('bqa-setup', 'old.json')
+    assert.equal(f.store.load()?.status, 'ready')
+    assert.match(f.notices.at(-1)!, /mode, profile/)
+    await f.command('bqa-start')
+    assert.match(f.prompts[0], /^웹 QA/)
+    assert.match(f.prompts[0], /다른 이용자/)
   } finally {
     f.cleanup()
   }

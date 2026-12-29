@@ -2,35 +2,11 @@ import { mkdirSync, readFileSync, writeFileSync, renameSync, appendFileSync, exi
 import { join } from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
 
-export type Mode = 'game' | 'web'
-const regression = '회귀: 이전 실행의 fail · blocked 항목 위주'
-export const profiles = {
-  game: {
-    beginner: '신규 이용자: 설명, 튜토리얼, 첫 목표와 진입 장벽',
-    economic: '경제형: 자원 생산·소비·성장 흐름',
-    aggressive: '전투형: 허용된 테스트 대상과 전투·보상',
-    casual: '라이트: 짧은 접속, 대기, 재접속',
-    explorer: '탐험형: 콘텐츠 접근성, 이동, 발견',
-    regression,
-  },
-  web: {
-    visitor: '첫 방문자: 첫 화면, 안내, 주요 메뉴',
-    task: '작업 수행: 목표 기능을 처음부터 끝까지',
-    navigator: '탐색: 링크 · 메뉴 · 뒤로 가기의 일관성',
-    regression,
-  },
-} as const
-const defaultProfile: Record<Mode, string> = { game: 'beginner', web: 'visitor' }
-export type Profile = keyof typeof profiles.game | keyof typeof profiles.web
-export const profileGoal = (mode: Mode, p: string) => (profiles[mode] as Record<string, string>)[p] ?? ''
-export type Genre = 'auto' | 'slg' | 'rpg' | 'idle' | 'puzzle' | 'card' | 'management' | 'unknown'
 export type Result = 'pending' | 'pass' | 'fail' | 'blocked' | 'skipped'
 export interface Config {
-  mode: Mode
   name: string
   url: string
-  genre: Genre
-  profile: Profile
+  regression: boolean
   durationMinutes: number
   maxActions: number
   maxRounds: number
@@ -69,8 +45,6 @@ export interface State {
   deadline: number | null
   updatedAt: string
   targetId: string | null
-  genre: Genre
-  genreEvidence: string
   cases: Case[]
   bugs: Bug[]
   actions: number
@@ -81,7 +55,6 @@ export interface State {
   observations: string[]
   signals: { kind: string; value: string; count: number }[]
   refs: string[]
-  carried: Goal[]
 }
 export const clean = (x: unknown, max = 500): string =>
   String(x ?? '')
@@ -118,24 +91,18 @@ function goal(x: unknown): Goal {
     throw Error('objectives 항목은 문자열 또는 {title, expected}')
   return { title: clean(o.title, 200), expected: clean(o.expected ?? OBJECTIVE_EXPECTED, 300) }
 }
-const genres: Genre[] = ['auto', 'slg', 'rpg', 'idle', 'puzzle', 'card', 'management', 'unknown']
+const REMOVED = ['mode', 'genre', 'profile']
+/** 예전 설정 파일에 남아 있지만 더는 쓰지 않는 항목. */
+export const ignoredKeys = (raw: Record<string, unknown>) => REMOVED.filter((k) => k in raw)
 export function config(raw: Record<string, unknown>): Config {
   const u = validUrl(String(raw.url ?? ''))
   if (u.search || u.hash) throw Error('설정 URL에서 query/hash를 제거하세요.')
-  const mode = String(raw.mode ?? 'game') as Mode
-  if (mode !== 'game' && mode !== 'web') throw Error('mode는 game 또는 web')
-  const genre = String(raw.genre ?? 'auto') as Genre
-  const profile = String(raw.profile ?? defaultProfile[mode]) as Profile
-  if (!genres.includes(genre) || !Object.hasOwn(profiles[mode], profile))
-    throw Error('지원하지 않는 장르 또는 ' + mode + ' 프로필')
-  if (mode === 'web' && genre !== 'auto') throw Error('genre는 game 모드에서만 지정')
+  if (raw.regression !== undefined && typeof raw.regression !== 'boolean') throw Error('regression은 true 또는 false')
   if (raw.objectives !== undefined && !Array.isArray(raw.objectives)) throw Error('objectives는 배열이어야 합니다')
   return {
-    mode,
     name: clean(raw.name ?? u.hostname, 100),
     url: u.href,
-    genre,
-    profile,
+    regression: raw.regression === true,
     durationMinutes: integer(raw.durationMinutes, 30, 1, 1440),
     maxActions: integer(raw.maxActions, 120, 1, 2000),
     maxRounds: integer(raw.maxRounds, 12, 1, 100),
@@ -143,58 +110,17 @@ export function config(raw: Record<string, unknown>): Config {
     objectives: ((raw.objectives as unknown[]) ?? []).slice(0, 12).map(goal),
   }
 }
-export function detectGenre(text: string): { genre: Genre; evidence: string } {
-  const words: Record<string, string[]> = {
-    slg: ['건설', '병력', '정찰', 'building', 'troop', 'scout'],
-    rpg: ['장비', '퀘스트', '경험치', 'equipment', 'quest', 'xp'],
-    idle: ['방치', '오프라인 보상', '자동 생산', 'idle', 'offline reward'],
-    puzzle: ['퍼즐', '스테이지', '정답', 'puzzle', 'match', 'level'],
-    card: ['카드', '덱', '턴', 'card', 'deck', 'turn'],
-    management: ['직원', '매출', '공장', 'employee', 'revenue', 'factory'],
-  }
-  const lower = text.toLowerCase()
-  const ranked = Object.entries(words)
-    .map(([g, w]) => ({ genre: g as Genre, hits: w.filter((x) => lower.includes(x)) }))
-    .sort((a, b) => b.hits.length - a.hits.length)
-  const top = ranked[0]
-  return top.hits.length >= 2 && top.hits.length > ranked[1].hits.length
-    ? { genre: top.genre, evidence: 'UI 키워드: ' + top.hits.join(', ') }
-    : { genre: 'unknown', evidence: 'UI 근거 부족 또는 장르 중복; 추가 관찰 필요' }
-}
 const g = (title: string, expected: string): Goal => ({ title, expected })
 const basePlan = [
-  g('접속/화면 로딩', '설정 URL 에서 게임 첫 화면이 오류 화면 없이 표시된다'),
-  g('첫 목표와 조작 안내', '첫 화면에 다음에 할 행동을 알려주는 안내나 버튼이 있다'),
-  g('핵심 플레이 루프', '주요 행동을 한 번 하면 화면 상태가 그 행동에 맞게 바뀐다'),
-  g('진행 및 보상 확인', '행동 결과로 자원 · 보상 · 진행도 표시가 바뀐다'),
-  g('UI 오류 확인', '조작하는 동안 콘솔 error · 4xx/5xx 응답 · 깨지거나 겹친 UI 가 없다'),
-]
-const webPlan = [
   g('페이지 로딩', '설정 URL 에서 첫 화면이 오류 화면 없이 표시된다'),
-  g('주요 탐색', '메뉴 · 링크로 주요 화면에 이동하고 원래 화면으로 돌아올 수 있다'),
-  g('핵심 기능 흐름', '대표 기능 하나를 처음부터 끝까지 하면 결과 화면이나 완료 안내가 표시된다'),
-  g('입력 검증', '필수값을 비우거나 형식이 틀린 값을 넣으면 제출되지 않고 오류 안내가 표시된다'),
+  g('주요 탐색', '메뉴 · 링크 · 버튼으로 주요 화면에 이동하고 원래 화면으로 돌아올 수 있다'),
+  g('핵심 기능 흐름', '대표 기능(게임이면 주요 플레이) 하나를 끝까지 하면 그에 맞는 결과가 화면에 표시된다'),
+  g('입력 검증', '필수값을 비우거나 형식이 틀린 값을 넣으면 오류 안내가 표시된다. 입력칸이 없으면 skipped'),
   g('UI 오류 확인', '조작하는 동안 콘솔 error · 4xx/5xx 응답 · 깨지거나 겹친 UI 가 없다'),
 ]
-const genrePlan: Partial<Record<Genre, Goal[]>> = {
-  slg: [
-    g('건설 및 자원 변화', '건설을 시작하면 자원이 차감되고 건설 진행이 표시된다'),
-    g('병력 생산 및 정찰/전투', '병력 생산 · 정찰 · 전투 중 하나를 시작하면 결과나 진행 상태가 표시된다'),
-    g('대기 콘텐츠', '대기 중에 할 수 있는 다른 행동이 화면에 있다'),
-  ],
-  rpg: [
-    g('퀘스트 및 성장', '퀘스트를 진행하면 목록 · 경험치 · 레벨 중 하나가 바뀐다'),
-    g('장비와 전투', '장비를 바꾸거나 전투를 하면 능력치나 전투 결과가 표시된다'),
-  ],
-  idle: [g('대기 보상 및 재접속', '대기 뒤 보상 수령 UI 가 나타나고 수령하면 자원이 바뀐다')],
-  puzzle: [g('문제 해결 및 실패/재시도', '실패하면 재시도할 수 있고, 성공하면 다음 단계로 넘어간다')],
-  card: [g('턴 진행 및 승패', '턴을 넘기면 상대 행동이 진행되고, 끝나면 승패가 표시된다')],
-  management: [g('생산/소비 흐름', '생산하면 재고나 자원이 늘고, 소비하면 줄어든다')],
-}
-export function plan(mode: Mode, genre: Genre, objectives: Goal[], carried: Goal[] = []): Case[] {
+export function plan(objectives: Goal[], carried: Goal[] = []): Case[] {
   const seen = new Set<string>()
-  const base = mode === 'web' ? webPlan : [...basePlan, ...(genrePlan[genre] ?? [])]
-  return [...base, ...objectives, ...carried]
+  return [...basePlan, ...objectives, ...carried]
     .filter((x) => !seen.has(x.title) && seen.add(x.title))
     .map((x, i) => ({
       id: 'Q' + (i + 1),
@@ -233,9 +159,8 @@ export function pathOf(url: string) {
 }
 /** 이전 형식의 체크포인트에 새 필드를 채운다. */
 export function normalize(s: State): State {
-  s.config.mode ??= 'game'
+  s.config.regression ??= false
   s.refs ??= []
-  s.carried ??= []
   for (const c of s.cases) {
     c.expected ??= ''
     c.actual ??= ''
@@ -244,8 +169,7 @@ export function normalize(s: State): State {
   return s
 }
 export function newState(c: Config, prev: State | null = null): State {
-  const carried =
-    c.profile === 'regression' && prev && sameOrigin(prev.config.url, c.url) ? regressionSeeds(normalize(prev)) : []
+  const carried = c.regression && prev && sameOrigin(prev.config.url, c.url) ? regressionSeeds(normalize(prev)) : []
   return {
     id: randomUUID(),
     config: c,
@@ -255,9 +179,7 @@ export function newState(c: Config, prev: State | null = null): State {
     deadline: null,
     updatedAt: new Date().toISOString(),
     targetId: null,
-    genre: c.mode === 'web' ? 'unknown' : c.genre,
-    genreEvidence: c.mode === 'web' ? '웹 모드: 장르 없음' : c.genre === 'auto' ? '' : '사용자 지정',
-    cases: plan(c.mode, c.genre, c.objectives, carried),
+    cases: plan(c.objectives, carried),
     bugs: [],
     actions: 0,
     failures: 0,
@@ -267,7 +189,6 @@ export function newState(c: Config, prev: State | null = null): State {
     observations: [],
     signals: [],
     refs: [],
-    carried,
   }
 }
 export function budget(s: State, now = Date.now()): string | null {
@@ -283,11 +204,6 @@ export function summary(s: State) {
     status: s.status,
     reason: s.reason,
     url: s.config.url,
-    profile: s.config.profile,
-    mode: s.config.mode,
-    profileGoal: profileGoal(s.config.mode, s.config.profile),
-    genre: s.genre,
-    genreEvidence: s.genreEvidence,
     actions: s.actions,
     rounds: s.rounds,
     failures: s.failures,
@@ -343,12 +259,10 @@ export class Store {
   }
   report(s: State) {
     const lines = [
-      s.config.mode === 'web' ? '# 웹 QA 보고서' : '# 웹게임 QA 보고서',
+      '# 웹 QA 보고서',
       '',
-      (s.config.mode === 'web' ? '대상: ' : '게임: ') + s.config.name,
+      '대상: ' + s.config.name,
       'URL: ' + s.config.url,
-      '프로필: ' + s.config.profile,
-      ...(s.config.mode === 'web' ? [] : ['장르: ' + s.genre + ' (' + s.genreEvidence + ')']),
       '상태: ' + s.status + ' / ' + s.reason,
       '단계 수: ' + s.actions + ' / 압축: ' + s.compactions,
       '',

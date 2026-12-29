@@ -1,7 +1,7 @@
 {
   "name": "pi-browser-qa",
   "version": "0.1.0",
-  "description": "Bounded, persistent web game and website QA for Pi 1.12 and Chrome browser harness",
+  "description": "Bounded, persistent website QA (web games included) for Pi 1.12 and Chrome browser harness",
   "type": "module",
   "private": true,
   "engines": {

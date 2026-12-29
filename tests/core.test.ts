@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import {
   config,
   newState,
-  detectGenre,
+  ignoredKeys,
   plan,
   budget,
   Store,
@@ -24,22 +24,6 @@ test('URL validation and exact origin', () => {
   assert.equal(sameOrigin('https://a.test/game', 'https://a.test/other'), true)
   assert.equal(sameOrigin('https://a.test:123', 'https://a.test'), false)
 })
-test('bounded config and profile', () => {
-  assert.throws(() => config({ url: 'https://a.test', maxActions: 0 }))
-  assert.throws(() => config({ url: 'https://a.test', profile: 'bad' }))
-  assert.equal(config({ url: 'https://a.test', profile: 'economic' }).profile, 'economic')
-})
-test('discovery uses evidence, uncertain stays unknown', () => {
-  assert.equal(detectGenre('건설 병력 정찰').genre, 'slg')
-  assert.equal(detectGenre('hello').genre, 'unknown')
-  assert.equal(detectGenre('건설 병력 장비 퀘스트').genre, 'unknown')
-})
-test('plan starts unverified', () => {
-  const p = plan('game', 'slg', [{ title: '추가 목표', expected: '추가 목표 확인' }])
-  assert.ok(p.some((c) => c.title.includes('병력')))
-  assert.ok(p.every((c) => c.result === 'pending'))
-  assert.equal(new Set(p.map((c) => c.id)).size, p.length)
-})
 test('budget', () => {
   const s = newState(config({ url: 'https://a.test', maxActions: 2 }))
   s.deadline = 1000
@@ -48,7 +32,7 @@ test('budget', () => {
   s.actions = 2
   assert.equal(budget(s, 500), 'QA 단계 한도')
 })
-test('persistent checkpoint, independent profile run, report', () => {
+test('persistent checkpoint, independent run, report', () => {
   const d = mkdtempSync(join(tmpdir(), 'browser-qa-core-'))
   try {
     const st = new Store(d)
@@ -60,9 +44,9 @@ test('persistent checkpoint, independent profile run, report', () => {
     st.save(s)
     assert.deepEqual(st.load(), s)
     assert.match(readFileSync(st.report(s), 'utf8'), /\[pending\]/)
-    const other = newState(config({ url: 'https://a.test', profile: 'casual' }))
+    const other = newState(config({ url: 'https://a.test', name: 'second' }))
     st.save(other, true)
-    assert.equal(st.load()?.config.profile, 'casual')
+    assert.equal(st.load()?.config.name, 'second')
     assert.ok(readFileSync(join(st.dir(s), 'state.json'), 'utf8').includes('observed'))
   } finally {
     rmSync(d, { recursive: true, force: true })
@@ -77,7 +61,7 @@ test('cases carry expected criteria; objectives accept string or object', () => 
     url: 'https://a.test',
     objectives: ['첫 전투', { title: '상점 열기', expected: '상점 창이 열린다' }],
   })
-  const p = plan('game', 'unknown', c.objectives)
+  const p = plan(c.objectives)
   assert.ok(p.every((x) => x.expected.length > 0))
   assert.equal(p.find((x) => x.title === '상점 열기')?.expected, '상점 창이 열린다')
   assert.ok(p.find((x) => x.title === '첫 전투')?.expected)
@@ -109,9 +93,9 @@ test('regression seeds come from previous fail/blocked cases and bugs', () => {
   const seeds = regressionSeeds(prev)
   assert.equal(seeds.length, 2)
   assert.ok(seeds.every((x) => x.title.startsWith('회귀: ')))
-  const s = newState(config({ url: 'https://a.test', profile: 'regression' }), prev)
+  const s = newState(config({ url: 'https://a.test', regression: true }), prev)
   assert.ok(s.cases.some((x) => x.title === '회귀: 보상 미지급' && x.expected === '보상 지급'))
-  const other = newState(config({ url: 'https://other.test', profile: 'regression' }), prev)
+  const other = newState(config({ url: 'https://other.test', regression: true }), prev)
   assert.ok(!other.cases.some((x) => x.title.startsWith('회귀: ')))
   assert.ok(!newState(config({ url: 'https://a.test' }), prev).cases.some((x) => x.title.startsWith('회귀: ')))
 })
@@ -121,12 +105,13 @@ test('old checkpoints load with new fields; report shows criteria, repro, facts'
     const st = new Store(d)
     const s: any = newState(config({ url: 'https://a.test' }))
     delete s.refs
-    delete s.carried
+    delete s.config.regression
+    Object.assign(s.config, { mode: 'game', genre: 'slg', profile: 'beginner' })
     for (const c of s.cases) delete c.expected
     st.save(s, true)
     const back = st.load()!
     assert.deepEqual(back.refs, [])
-    assert.deepEqual(back.carried, [])
+    assert.equal(back.config.regression, false)
     assert.ok(back.cases.every((c) => typeof c.expected === 'string'))
     back.cases[0].expected = '첫 화면 표시'
     back.bugs.push({
@@ -153,38 +138,32 @@ test('request path drops query and hash', () => {
   assert.equal(pathOf('https://a.test/api/x?token=1#h'), 'a.test/api/x')
   assert.equal(pathOf('not a url?x=1'), 'not a url')
 })
-test('web mode has its own profiles and plan; game stays the default', () => {
-  assert.equal(config({ url: 'https://a.test' }).mode, 'game')
-  const w = config({ url: 'https://a.test', mode: 'web' })
-  assert.equal(w.profile, 'visitor')
-  assert.throws(() => config({ url: 'https://a.test', mode: 'web', profile: 'aggressive' }))
-  assert.throws(() => config({ url: 'https://a.test', profile: 'visitor' }))
-  assert.throws(() => config({ url: 'https://a.test', mode: 'app' }))
-  assert.throws(() => config({ url: 'https://a.test', mode: 'web', genre: 'slg' }))
-  assert.equal(config({ url: 'https://a.test', mode: 'web', profile: 'regression' }).profile, 'regression')
-  const titles = plan('web', 'unknown', []).map((c) => c.title)
-  assert.ok(titles.includes('입력 검증'))
-  assert.ok(!titles.includes('핵심 플레이 루프'))
-  const s = newState(w)
-  assert.equal(s.genre, 'unknown')
-  assert.ok(s.cases.every((c) => c.expected))
+test('only the url is required; limits and regression are validated', () => {
+  const c = config({ url: 'https://a.test' })
+  assert.equal(c.regression, false)
+  assert.deepEqual(Object.keys(c).sort(), [
+    'durationMinutes',
+    'maxActions',
+    'maxFailures',
+    'maxRounds',
+    'name',
+    'objectives',
+    'regression',
+    'url',
+  ])
+  assert.throws(() => config({ url: 'https://a.test', maxActions: 0 }))
+  assert.throws(() => config({ url: 'https://a.test', regression: 'yes' }))
 })
-test('report title follows mode; old checkpoints default to game', () => {
-  const d = mkdtempSync(join(tmpdir(), 'browser-qa-core-'))
-  try {
-    const st = new Store(d)
-    const w = newState(config({ url: 'https://a.test', mode: 'web' }))
-    st.save(w)
-    const r = readFileSync(st.report(w), 'utf8')
-    assert.match(r, /^# 웹 QA 보고서/)
-    assert.doesNotMatch(r, /장르:/)
-    const g: any = newState(config({ url: 'https://a.test' }))
-    st.save(g)
-    assert.match(readFileSync(st.report(g), 'utf8'), /^# 웹게임 QA 보고서/)
-    delete g.config.mode
-    st.save(g, true)
-    assert.equal(st.load()?.config.mode, 'game')
-  } finally {
-    rmSync(d, { recursive: true, force: true })
-  }
+test('removed settings are ignored and reported', () => {
+  const raw = { url: 'https://a.test', mode: 'game', genre: 'slg', profile: 'beginner' }
+  assert.deepEqual(config(raw), config({ url: 'https://a.test' }))
+  assert.deepEqual(ignoredKeys(raw), ['mode', 'genre', 'profile'])
+  assert.deepEqual(ignoredKeys({ url: 'https://a.test', objectives: [] }), [])
+})
+test('one plan covers every site; goals follow it and start unverified', () => {
+  const p = plan([{ title: '추가 목표', expected: '추가 목표 확인' }])
+  assert.equal(p.length, 6)
+  assert.equal(p.at(-1)?.title, '추가 목표')
+  assert.ok(p.every((c) => c.result === 'pending' && c.expected))
+  assert.equal(new Set(p.map((c) => c.id)).size, p.length)
 })
