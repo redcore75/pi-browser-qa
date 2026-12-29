@@ -1,5 +1,7 @@
 # 운영 런북
 
+[English](01_runbook.md) | 한국어
+
 - 구분 · 프로젝트
 - 상태 · 초안 (실제 Ubuntu · macOS · Windows 환경 미검증) · 최종 갱신 2026-12-29
 - 대상 · Ubuntu 24.04 · macOS · Windows 에서 웹 QA 를 실행하는 사람
@@ -75,7 +77,7 @@ pi list
 
 ### 1.1 하네스 버전 확인
 
-이 확장은 pi-browser-harness 0.19.2 의 도구 17개를 쓴다([표준 아키텍처 §2](../00_architecture/01_표준_아키텍처.md#2-도구)). 다른 버전에서는 확인하지 않았다.
+이 확장은 pi-browser-harness 0.19.2 의 도구 17개를 쓴다([표준 아키텍처 §2](../00_architecture/01_architecture.ko.md#2-도구)). 다른 버전에서는 확인하지 않았다.
 
 1. `pi list` 에서 pi-browser-harness 항목의 소스를 본다. `npm:pi-browser-harness@0.19.2` 처럼 버전이 붙어 있어야 한다. 전역 설정 `~/.pi/agent/settings.json` 과, `--local` 로 설치했다면 작업 디렉터리의 `.pi/settings.json` 도 확인한다.
 2. 버전이 없거나(`npm:pi-browser-harness`) 다르면, 목록에 나온 소스 그대로 지우고 0.19.2 로 다시 설치한다.
@@ -226,7 +228,7 @@ https://www.google.com/ 에서 '서울 날씨'를 검색해서 결과가 나오�
 | `name` | 보고서에 쓸 이름. 없으면 호스트 이름 |
 | `objectives` | 확인할 목표 목록. 대상에 맞는 테스트는 여기에 적는다(최대 12개). 문자열이나 `{ "title": "...", "expected": "통과 기준" }`. 문자열이면 기본 기준을 쓴다 |
 | `regression` | true 면 직전 실행(같은 origin)의 fail · blocked 케이스와 버그를 `회귀:` 항목으로 가져온다. 기본 false |
-| 실행 제한 | [표준 아키텍처 §3](../00_architecture/01_표준_아키텍처.md#3-실행-제한) |
+| 실행 제한 | [표준 아키텍처 §3](../00_architecture/01_architecture.ko.md#3-실행-제한) |
 
 필수 항목은 `url` 하나라서 `/bqa-setup https://your-site.example/` 처럼 URL 만 줘도 된다. query · hash 가 필요한 화면은 기본 URL 에서 UI 로 들어간다. 설정을 바꾸면 `/bqa-setup` 을 다시 한다. 이전 기록은 남는다. 예전 설정의 `mode` · `genre` · `profile` 은 무시하고 안내만 표시한다.
 

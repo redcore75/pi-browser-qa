@@ -1,0 +1,149 @@
+# Architecture
+
+English | [한국어](01_architecture.ko.md)
+
+- Type · Project
+- Status · Draft · Last updated 2026-12-29
+- Audience · Developers and agents who read or change the extension code
+
+## 1. Layout
+
+| File | Responsibility |
+|---|---|
+| `extensions/core.ts` | Settings validation, test plan, budget, checkpoint storage, reports. Does not depend on Pi |
+| `extensions/index.ts` | The `/bqa-*` Pi commands, event handling, and three tools for the model |
+| `extensions/chrome.ts` | Finds and launches the dedicated test Chrome. Does not depend on Pi |
+| `skills/browser-qa/SKILL.md` | QA rules the model follows |
+
+The only runtime dependencies are typebox, which Pi provides, and the host API. The model plays or browses by choosing the next UI action and checking its result.
+
+### 1.1 Naming rules
+
+Every identifier starts with the namespace `browser-qa`, and separators follow the convention for that kind of name. The role comes after the namespace. Only the commands people type use the short form `bqa`.
+
+| Kind | Format | Names |
+|---|---|---|
+| Package | `pi-` + namespace (Pi package convention) | `pi-browser-qa` |
+| Skill | kebab-case | `browser-qa` (`skills/browser-qa/SKILL.md`) |
+| Commands | `/bqa-<verb>` (`bqa` = browser-qa) | setup, start, resume, status, plan, pause, stop, report |
+| Model tools | `browser_qa_<target>` | `browser_qa_page` (operate and observe the page), `browser_qa_record` (record results), `browser_qa_start` (start from a plain-language request) |
+| Message customType | `browser-qa-<purpose>` | `browser-qa-checkpoint`, `browser-qa-recovery` |
+| Run records and default settings | The namespace itself | `.browser-qa/`, `browser-qa.json` |
+| Example settings | `<target>.json` | `generic`, `google-search` |
+| Tests | `<source file>.test.ts` | `core.test.ts`, `index.test.ts`, `chrome.test.ts` |
+
+The harness uses `/browser-<verb>` commands and `browser_<action>` tools. Pi 1.12.0 and pi-browser-harness 0.19.2 have no names starting with `bqa`, `browser-qa`, or `browser_qa`, so nothing collides. Follow these rules when adding a name.
+
+### 1.2 Test plan
+
+Targets are not split by kind. Web games use the same plan, tools, and safety checks as websites.
+
+- There are five basic items: page loading, main navigation, core feature flow, input validation, and UI errors. If the target lacks a feature, its item is marked skipped with a reason.
+- Put target-specific checks in the `objectives` setting. They follow the basic items.
+- With `regression: true`, items that failed in the previous run come after those ([§2.1](#21-recording-rules)).
+
+## 2. Tools
+
+When QA starts, the current tool list is saved and the model sees only the two tools below. The original list is restored when QA ends.
+
+| Tool | Operations |
+|---|---|
+| `browser_qa_page` | open, observe, click, type, select, check, key, scroll, drag, screenshot, diagnostics |
+| `browser_qa_record` | status, case, bug, repro, note, pause, finish |
+
+| Operation | Harness tool | Limits |
+|---|---|---|
+| type | `browser_focus` → `browser_execute_js` (field check) → `browser_type` | ref required, 200 characters, control characters removed |
+| select | `browser_select_option` (label) | ref required, native `<select>` only. Open custom dropdowns with click |
+| check | `browser_set_checked` | ref required |
+| drag | `browser_drag_and_drop` | Four CSS-pixel coordinates, five intermediate steps |
+| key | `browser_press_key` | Enter, Escape, Tab, Space, arrow keys, or one alphanumeric character |
+
+- type checks the focused field with a fixed, read-only expression. It refuses to type if the field has `type=password`, an autocomplete value containing password, one-time-code, or cc-, or a name or id containing passw, pwd, otp, cvc, cvv, or cardnum. This is a heuristic and can miss credential fields with other names.
+- `browser_execute_js` is used only for that expression. The model has no way to pass its own.
+- Typed text is not written to `state.json` or `events.jsonl`; events keep only the op and ref. The harness repeats the typed value in its result text, so it does remain in the Pi session history.
+
+### 2.1 Recording rules
+
+| Record | Accepted when |
+|---|---|
+| case pass or fail | The evidence contains an observation ID or a `screenshots/` path from this run |
+| case blocked or skipped | A reason is given |
+| bug | All required fields and the evidence above are present. A bug with the same title (ignoring spacing and case) is refused, with a pointer to repro |
+| repro | A bug ID and the evidence above are present. Raises the reproduction count by one |
+
+- Evidence references are observation IDs from observe and paths of saved screenshots. Each run keeps the latest 300 in `refs` in `state.json`. Whether a reference really matches what was on screen is not checked.
+- Every case has a pass criterion (`expected`). Basic items use the criteria defined in code; `objectives` use the one you give or a default sentence.
+- Each change to a case result adds a `case` event to `events.jsonl` with from, to, evidence, and actual, so overwritten results can still be traced.
+- Running `/bqa-setup` with `regression: true` brings in failed and blocked cases and bugs from the previous run if it had the same origin. They become items prefixed `회귀:` ("regression:"), up to 12.
+
+### 2.2 Diagnostics collection
+
+- After click, type, select, check, key, scroll, and drag, console messages (error and warn) and network requests are read automatically. If there are new errors or failed responses, their count is added to the action's result text. A failed collection does not count as a failed action.
+- The window runs from the previous collection to now, between 1 and 15 seconds. An error that appears late after an action is caught by the next collection.
+- Console signals keep the level and the first 120 characters of the message. Network signals keep the status, method, and host + path. Query and hash are dropped, and everything goes through `clean()`.
+- The harness result fields are `records[].level` and `text` for the console, and `requests[].url`, `method`, `status`, `failed`, and `durationMs` for the network. These were confirmed in the pi-browser-harness 0.19.2 source.
+
+### 2.3 Starting from a plain-language request
+
+Outside a QA run, the model can see `browser_qa_start`. When the user gives an address and asks for a test, the model extracts the address and goals and calls it.
+
+- QA starts only after the user approves a dialog showing the address and goals. Where no dialog can be shown, the request is refused. This is what stops a misread address or a call prompted by text on a page.
+- On approval, the settings are held in memory and the response ends. Saving the settings and starting happen on `agent_settled`; from there it works like `/bqa-start`. Tool calls in between are blocked. If the user aborts, the request is dropped.
+- If goals are given, only those are tested; otherwise the five basic items are. `/bqa-setup` still adds goals to the basic items.
+- Whether the model picks this tool depends on the model. If it does not, start with the commands.
+
+### 2.4 Automatic Chrome launch
+
+- After the user confirms, starting QA checks `/json/version` on `127.0.0.1:9222` (and on `BU_CDP_PORTS`). If something answers, that Chrome is used. If not, Chrome is launched with the `~/.chrome-pi-test` profile and given up to 15 seconds. On failure the run stays ready.
+- Run time is counted from when Chrome is ready. The launched Chrome is detached from Pi and is not closed when QA ends.
+- If `BU_CDP_WS` is set, nothing is checked or launched. `/bqa-resume` with a saved tab does not launch Chrome either, because a new Chrome would not have that tab.
+- If the harness returns `not_connected` on the first `open`, `browser_setup` is called once and opening the tab is retried. The model does not see this.
+
+## 3. Run limits
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `durationMinutes` | 30 | Total time from the start, including paused time |
+| `maxActions` | 120 | Browser calls plus QA record calls |
+| `maxRounds` | 12 | How many times the agent is continued automatically when it stops |
+| `maxFailures` | 3 | Consecutive browser failures |
+
+Time is checked at the boundary of each step. A running model or tool is not killed, and an unresponsive model is not restarted. If the agent stops without any new result, the run is paused.
+
+## 4. Storage format
+
+When an older `state.json` is read, new fields (`refs`, `regression`, `expected` and `actual` on cases, `reproduced` on bugs) are filled with empty values.
+
+```text
+.browser-qa/
+  current.json
+  active.lock            # exists only while running
+  runs/<uuid>/
+    state.json           # written atomically
+    events.jsonl         # observation IDs, actions, diagnostics, case changes, bugs, repros, state events
+    report.md            # interim and final report
+    screenshots/         # optional evidence
+```
+
+## 5. Working with small contexts
+
+| Item | Limit |
+|---|---|
+| snapshot | 160 nodes, 7,000 characters |
+| screenshot | JPEG, 1100px target, 5MB maximum |
+| Console and network diagnostics | Sample since the last collection, up to 15 seconds |
+
+Compaction is Pi's default. Afterwards, the checkpoint on disk is put back into the context.
+
+## 6. Safety scope
+
+- Only the exact origin of the configured URL, including the port, is allowed. Navigation caused by a click is detected before the next action; Chrome's network access itself is not blocked.
+- This is not a security sandbox that judges what an action means within that origin. Prevent payments, account changes, and harm to others in the test environment.
+- It is designed not to record the full raw DOM, response bodies, or credentials. Pattern masking is not complete, and the Pi session keeps the conversation and tool results separately.
+- type can cause lasting submissions such as posts, messages, or orders. Only the model's instructions (allowed only when a goal asks for it) prevent this, so run against a test environment, not production data.
+- Screenshots may contain sensitive information. Review them before sharing.
+
+## 7. Not implemented
+
+High-precision Canvas input, real-time action, multi-touch, complex input such as long presses and key combinations, file upload, automatic scheduling of long waits, load testing, large-scale repeated actions, automatic per-game regression comparison, and concurrent testing with several accounts.

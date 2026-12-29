@@ -19,7 +19,7 @@ pi install npm:pi-browser-harness@0.19.2
 pi install git:github.com/redcore75/pi-browser-qa
 ```
 
-압축 파일로 설치하는 방법과 설정 파일 준비는 [운영 런북](document/08_operation/01_운영_런북.md)을 따른다. 대상별 작업 디렉터리에서 Pi 를 열고 실행한다. 테스트용 Chrome 이 없으면 자동으로 띄운다.
+압축 파일로 설치하는 방법과 설정 파일 준비는 [운영 런북](document/08_operation/01_runbook.ko.md)을 따른다. 대상별 작업 디렉터리에서 Pi 를 열고 실행한다. 테스트용 Chrome 이 없으면 자동으로 띄운다.
 
 ```text
 https://www.google.com/ 에서 '서울 날씨'를 검색해서 결과가 나오는지 테스트해줘
@@ -42,4 +42,4 @@ npm run check      # 형식 · 타입 · 단위 테스트 · 문서 링크
 npm run test:rpc   # 실제 Pi + 모의 모델 · 하네스 통합 테스트
 ```
 
-작업 절차는 [AGENTS.md](AGENTS.md), 전체 문서는 [문서 인덱스](document/00_INDEX.md)에서 확인한다.
+작업 절차는 [AGENTS.md](AGENTS.md), 전체 문서는 [문서 인덱스](document/00_INDEX.ko.md)에서 확인한다.

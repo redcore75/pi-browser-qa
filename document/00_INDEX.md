@@ -1,15 +1,17 @@
-# 문서 인덱스
+# Document index
 
-- 구분 · 프로젝트
-- 상태 · 초안 · 최종 갱신 2026-12-29
-- 대상 · 이 프로젝트의 문서를 처음 여는 사람과 에이전트
+English | [한국어](00_INDEX.ko.md)
 
-폴더 번호는 fatetree · odiga 와 같은 체계다. 지금 내용이 있는 폴더만 두었고, 필요해지면 같은 번호로 더한다(예: `01_planning` · `07_issue`).
+- Type · Project
+- Status · Draft · Last updated 2026-12-29
+- Audience · People and agents opening this project's documents for the first time
 
-| 문서 | 담는 것 |
+Folder numbers mark document categories. Only folders that have content exist; add others as they are needed (for example `01_planning` or `07_issue`).
+
+| Document | Contents |
 |---|---|
-| [표준 아키텍처](00_architecture/01_표준_아키텍처.md) | 파일 구성 · 도구 · 실행 제한 · 저장 형식 · 안전 범위 · 미구현 |
-| [검증 기록](05_qa/01_검증_기록.md) | 실행한 검사와 결과 · 미검증 범위 |
-| [운영 런북](08_operation/01_운영_런북.md) | 설치 · Chrome 연결 · 설정 파일 · 명령 · 복구 |
+| [Architecture](00_architecture/01_architecture.md) | File layout, tools, run limits, storage format, safety scope, not implemented |
+| [Verification log](05_qa/01_verification_log.md) | Checks that were run, their results, and what is unverified |
+| [Operation runbook](08_operation/01_runbook.md) | Installation, Chrome connection, settings file, commands, recovery |
 
-작업 절차는 [AGENTS.md](../AGENTS.md)에 있다. 코드와 문서가 어긋나면 코드를 확인하고, 문서를 맞추거나 코드를 고친다.
+English is the default. The Korean version of each document sits next to it as `<name>.ko.md`; change both together. Working rules are in [AGENTS.md](../AGENTS.md) (Korean). If code and documents disagree, check the code, then fix whichever is wrong.

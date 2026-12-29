@@ -4,7 +4,7 @@ English | [한국어](README.ko.md)
 
 A Pi extension and skill package that tests websites, including web games, by operating them in a real Chrome window and saving the results to disk. It requires Pi 1.12.0 and pi-browser-harness 0.19.2. It uses whichever model you have selected in Pi, as long as that model supports tool calling. It does not touch server code, databases, or internal APIs. This is 0.1.0, an early release that is still being verified.
 
-Commands, dialogs, reports, and the documents under `document/` are in Korean.
+Command output, dialogs, and reports are in Korean.
 
 | Path | Contents |
 |---|---|
@@ -21,7 +21,7 @@ pi install npm:pi-browser-harness@0.19.2
 pi install git:github.com/redcore75/pi-browser-qa
 ```
 
-To install from an archive or prepare a settings file, see the [operation runbook](document/08_operation/01_운영_런북.md) (Korean). Open Pi in a separate working directory for each site you test, then ask in plain language. If no test Chrome is running, one is launched for you.
+To install from an archive or prepare a settings file, see the [operation runbook](document/08_operation/01_runbook.md). Open Pi in a separate working directory for each site you test, then ask in plain language. If no test Chrome is running, one is launched for you.
 
 ```text
 Go to https://www.google.com/, search for "Seoul weather", and test that results appear
@@ -44,4 +44,4 @@ npm run check      # formatting, types, unit tests, document links
 npm run test:rpc   # integration test: real Pi with a mock model and mock harness
 ```
 
-See [AGENTS.md](AGENTS.md) for the working rules and the [document index](document/00_INDEX.md) for all documents (both in Korean).
+See [AGENTS.md](AGENTS.md) (Korean) for the working rules and the [document index](document/00_INDEX.md) for all documents.

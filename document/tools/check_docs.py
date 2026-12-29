@@ -1,11 +1,12 @@
-"""문서 검사 (odiga 의 document/tools/check_docs.py 를 가져옴, 2026-12-29).
+"""문서 검사.
 
 사용: 저장소 루트에서 npm run docs:check
 
 검사:
-  1. 문서 머리에 `- 구분 ·` · `- 상태 ·` 줄이 있다 (첫 10줄 안)
+  1. 문서 머리에 `- Type ·` · `- Status ·`(한국어판은 `- 구분 ·` · `- 상태 ·`) 줄이 있다 (첫 10줄 안)
   2. 상대 링크의 파일이 있다 (코드 블록 · 백틱 안은 제외)
   3. `#앵커` 가 대상 문서의 제목에서 만든 GitHub 슬러그와 맞다
+  4. 영어판 `이름.md` 와 한국어판 `이름.ko.md` 가 짝을 이루고, 제목의 단계와 번호가 같다
 종료 코드: 오류가 있으면 1. 루트의 README.md · AGENTS.md 는 검사하지 않는다.
 """
 import os
@@ -53,6 +54,18 @@ def parse(path):
     return anchors, links, lines
 
 
+def outline(lines):
+    """제목의 단계와 앞 번호. 두 언어판의 구조를 비교하는 데 쓴다."""
+    out, infence = [], False
+    for line in lines:
+        if FENCE.match(line):
+            infence = not infence
+        elif not infence and (m := HEAD.match(line)):
+            num = re.match(r'[\d.]+', m.group(2))
+            out.append((len(m.group(1)), num.group(0) if num else ''))
+    return out
+
+
 def main(root):
     root = os.path.abspath(root)
     files = [os.path.join(d, f)
@@ -64,7 +77,13 @@ def main(root):
     for p, (_, links, lines) in sorted(parsed.items()):
         rel = os.path.relpath(p, root)
         head = '\n'.join(lines[:10])
-        for key in ('구분', '상태'):
+        korean = p.endswith('.ko.md')
+        pair = p[:-6] + '.md' if korean else p[:-3] + '.ko.md'
+        if pair not in parsed:
+            errors.append(f'{rel}: 짝 문서 없음 {os.path.basename(pair)}')
+        elif not korean and outline(lines) != outline(parsed[pair][2]):
+            errors.append(f'{rel}: 한국어판과 제목 구조가 다름')
+        for key in ('구분', '상태') if korean else ('Type', 'Status'):
             if not re.search(rf'^- {key} · ', head, re.M):
                 errors.append(f'{rel}: 문서 머리 "- {key} ·" 없음')
         for no, target in links:
