@@ -89,7 +89,7 @@ This extension uses 17 tools from pi-browser-harness 0.19.2 ([Architecture §2](
    ```
 
 3. An npm source with a version is pinned, and `pi update --extensions` does not change it. Without a version, an update can move it to a different one.
-4. The final check is `/bqa-start` inside Pi. If a required tool is missing, the error `하네스 도구 누락: …` ("missing harness tools") lists the names and the run does not start. If this happens with the right version, the harness was not loaded; run `/browser-setup` and `/reload`, then check again.
+4. The final check is `/bqa-start` inside Pi. If a required tool is missing, the error `Missing harness tools: …` lists the names and the run does not start. If this happens with the right version, the harness was not loaded; run `/browser-setup` and `/reload`, then check again.
 
 ### 1.2 Installing from a local folder (development)
 
@@ -227,12 +227,22 @@ Go to https://www.google.com/, search for "Seoul weather", and test that results
 | `url` | Required. The address of an approved site. Query and hash are not allowed |
 | `name` | Name used in the report. Defaults to the host name |
 | `objectives` | List of goals to check, up to 12. Put target-specific tests here. Each is a string or `{ "title": "...", "expected": "pass criterion" }`; a string uses the default criterion |
-| `regression` | If true, brings in failed and blocked cases and bugs from the previous run (same origin) as `회귀:` ("regression:") items. Default false |
+| `regression` | If true, brings in failed and blocked cases and bugs from the previous run (same origin) as `Regression:` items. Default false |
 | Run limits | [Architecture §3](../00_architecture/01_architecture.md#3-run-limits) |
 
 Only `url` is required, so you can pass just a URL, as in `/bqa-setup https://your-site.example/`. If a screen needs a query or hash, reach it through the UI from the base URL. After changing the settings, run `/bqa-setup` again; earlier records are kept. `mode`, `genre`, and `profile` in older settings files are ignored with a notice.
 
 Test several accounts one after another. Use a separate working directory, Chrome data directory, port, namespace, and Pi session for each account. Tabs in the same Chrome profile share sign-ins.
+
+### 4.1 Output language
+
+Dialogs, notices, and reports are in English. To get them in Korean, set the environment variable when starting Pi.
+
+```bash
+BROWSER_QA_LANG=ko pi --browser-namespace browser-qa-google-search
+```
+
+In Windows PowerShell, run `$env:BROWSER_QA_LANG = "ko"` first, then start Pi.
 
 ## 5. Commands
 

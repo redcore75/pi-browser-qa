@@ -17,6 +17,7 @@ import {
   regressionSeeds,
   pathOf,
 } from '../extensions/core.ts'
+delete process.env.BROWSER_QA_LANG
 test('URL validation and exact origin', () => {
   assert.throws(() => config({ url: 'file:///etc/passwd' }))
   assert.throws(() => config({ url: 'https://u:p@example.com' }))
@@ -28,9 +29,9 @@ test('budget', () => {
   const s = newState(config({ url: 'https://a.test', maxActions: 2 }))
   s.deadline = 1000
   assert.equal(budget(s, 500), null)
-  assert.equal(budget(s, 1000), '시간 제한')
+  assert.equal(budget(s, 1000), 'Time limit reached')
   s.actions = 2
-  assert.equal(budget(s, 500), 'QA 단계 한도')
+  assert.equal(budget(s, 500), 'QA action limit reached')
 })
 test('persistent checkpoint, independent run, report', () => {
   const d = mkdtempSync(join(tmpdir(), 'browser-qa-core-'))
@@ -92,12 +93,12 @@ test('regression seeds come from previous fail/blocked cases and bugs', () => {
   })
   const seeds = regressionSeeds(prev)
   assert.equal(seeds.length, 2)
-  assert.ok(seeds.every((x) => x.title.startsWith('회귀: ')))
+  assert.ok(seeds.every((x) => x.title.startsWith('Regression: ')))
   const s = newState(config({ url: 'https://a.test', regression: true }), prev)
-  assert.ok(s.cases.some((x) => x.title === '회귀: 보상 미지급' && x.expected === '보상 지급'))
+  assert.ok(s.cases.some((x) => x.title === 'Regression: 보상 미지급' && x.expected === '보상 지급'))
   const other = newState(config({ url: 'https://other.test', regression: true }), prev)
-  assert.ok(!other.cases.some((x) => x.title.startsWith('회귀: ')))
-  assert.ok(!newState(config({ url: 'https://a.test' }), prev).cases.some((x) => x.title.startsWith('회귀: ')))
+  assert.ok(!other.cases.some((x) => x.title.startsWith('Regression: ')))
+  assert.ok(!newState(config({ url: 'https://a.test' }), prev).cases.some((x) => x.title.startsWith('Regression: ')))
 })
 test('old checkpoints load with new fields; report shows criteria, repro, facts', () => {
   const d = mkdtempSync(join(tmpdir(), 'browser-qa-core-'))
@@ -126,9 +127,9 @@ test('old checkpoints load with new fields; report shows criteria, repro, facts'
       reproduced: 2,
     })
     const r = readFileSync(st.report(back), 'utf8')
-    assert.match(r, /기준:/)
-    assert.match(r, /재현 확인: 2회/)
-    assert.match(r, /## 관찰 메모/)
+    assert.match(r, /Criterion:/)
+    assert.match(r, /Times reproduced: 2/)
+    assert.match(r, /## Observation notes/)
     assert.doesNotMatch(r, /밸런스/)
   } finally {
     rmSync(d, { recursive: true, force: true })
@@ -166,4 +167,34 @@ test('one plan covers every site; goals follow it and start unverified', () => {
   assert.equal(p.at(-1)?.title, '추가 목표')
   assert.ok(p.every((c) => c.result === 'pending' && c.expected))
   assert.equal(new Set(p.map((c) => c.id)).size, p.length)
+})
+test('output is English by default and Korean with BROWSER_QA_LANG=ko', () => {
+  const d = mkdtempSync(join(tmpdir(), 'browser-qa-core-'))
+  const make = () => {
+    const st = new Store(d)
+    const s = newState(config({ url: 'https://a.test', objectives: ['x'] }))
+    st.save(s)
+    return { s, report: readFileSync(st.report(s), 'utf8') }
+  }
+  try {
+    const en = make()
+    assert.match(en.report, /^# Web QA report/)
+    assert.doesNotMatch(en.report, /[가-힣]/)
+    process.env.BROWSER_QA_LANG = 'ko'
+    const ko = make()
+    assert.match(ko.report, /^# 웹 QA 보고서/)
+    assert.equal(ko.s.cases[0].title, '페이지 로딩')
+    en.s.cases[0].result = 'fail'
+    const again = newState(config({ url: 'https://a.test', regression: true }), en.s)
+    assert.equal(again.cases.at(-1)?.title, '회귀: Page loading')
+    again.cases.at(-1)!.result = 'fail'
+    delete process.env.BROWSER_QA_LANG
+    assert.deepEqual(
+      regressionSeeds(again).map((x) => x.title),
+      ['회귀: Page loading'],
+    )
+  } finally {
+    delete process.env.BROWSER_QA_LANG
+    rmSync(d, { recursive: true, force: true })
+  }
 })

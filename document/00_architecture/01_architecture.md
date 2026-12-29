@@ -13,6 +13,7 @@ English | [한국어](01_architecture.ko.md)
 | `extensions/core.ts` | Settings validation, test plan, budget, checkpoint storage, reports. Does not depend on Pi |
 | `extensions/index.ts` | The `/bqa-*` Pi commands, event handling, and three tools for the model |
 | `extensions/chrome.ts` | Finds and launches the dedicated test Chrome. Does not depend on Pi |
+| `extensions/lang.ts` | Picks the output language |
 | `skills/browser-qa/SKILL.md` | QA rules the model follows |
 
 The only runtime dependencies are typebox, which Pi provides, and the host API. The model plays or browses by choosing the next UI action and checking its result.
@@ -41,6 +42,12 @@ Targets are not split by kind. Web games use the same plan, tools, and safety ch
 - There are five basic items: page loading, main navigation, core feature flow, input validation, and UI errors. If the target lacks a feature, its item is marked skipped with a reason.
 - Put target-specific checks in the `objectives` setting. They follow the basic items.
 - With `regression: true`, items that failed in the previous run come after those ([§2.1](#21-recording-rules)).
+
+### 1.3 Output language
+
+- English is the default. With `BROWSER_QA_LANG=ko`, text people read (dialogs, notices, command descriptions, basic test items, reports) is Korean. Both versions sit side by side in the code as `t('English', '한국어')`.
+- Text for the model (rules, tool results, SKILL.md) is always English. The model is told to write its records in the chosen language.
+- Text already saved, such as case titles and reasons, stays in the language it was saved in.
 
 ## 2. Tools
 
@@ -75,7 +82,7 @@ When QA starts, the current tool list is saved and the model sees only the two t
 - Evidence references are observation IDs from observe and paths of saved screenshots. Each run keeps the latest 300 in `refs` in `state.json`. Whether a reference really matches what was on screen is not checked.
 - Every case has a pass criterion (`expected`). Basic items use the criteria defined in code; `objectives` use the one you give or a default sentence.
 - Each change to a case result adds a `case` event to `events.jsonl` with from, to, evidence, and actual, so overwritten results can still be traced.
-- Running `/bqa-setup` with `regression: true` brings in failed and blocked cases and bugs from the previous run if it had the same origin. They become items prefixed `회귀:` ("regression:"), up to 12.
+- Running `/bqa-setup` with `regression: true` brings in failed and blocked cases and bugs from the previous run if it had the same origin. They become items prefixed `Regression:` (`회귀:` in Korean), up to 12.
 
 ### 2.2 Diagnostics collection
 

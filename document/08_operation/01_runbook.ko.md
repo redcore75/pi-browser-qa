@@ -89,7 +89,7 @@ pi list
    ```
 
 3. 버전을 붙인 npm 소스는 고정되어 `pi update --extensions` 로도 바뀌지 않는다. 버전 없이 설치하면 업데이트 때 다른 버전으로 바뀔 수 있다.
-4. 마지막 확인은 Pi 안의 `/bqa-start` 다. 필요한 도구가 없으면 `하네스 도구 누락: …` 오류에 빠진 도구 이름이 나오고 실행은 시작되지 않는다. 버전이 맞는데도 나오면 하네스가 로드되지 않은 것이므로 `/browser-setup` · `/reload` 뒤 다시 확인한다.
+4. 마지막 확인은 Pi 안의 `/bqa-start` 다. 필요한 도구가 없으면 `Missing harness tools: …`(한국어면 `하네스 도구 누락: …`) 오류에 빠진 도구 이름이 나오고 실행은 시작되지 않는다. 버전이 맞는데도 나오면 하네스가 로드되지 않은 것이므로 `/browser-setup` · `/reload` 뒤 다시 확인한다.
 
 ### 1.2 로컬 폴더로 설치 (개발용)
 
@@ -227,12 +227,22 @@ https://www.google.com/ 에서 '서울 날씨'를 검색해서 결과가 나오�
 | `url` | 필수. 승인된 사이트 주소. query · hash 는 쓸 수 없다 |
 | `name` | 보고서에 쓸 이름. 없으면 호스트 이름 |
 | `objectives` | 확인할 목표 목록. 대상에 맞는 테스트는 여기에 적는다(최대 12개). 문자열이나 `{ "title": "...", "expected": "통과 기준" }`. 문자열이면 기본 기준을 쓴다 |
-| `regression` | true 면 직전 실행(같은 origin)의 fail · blocked 케이스와 버그를 `회귀:` 항목으로 가져온다. 기본 false |
+| `regression` | true 면 직전 실행(같은 origin)의 fail · blocked 케이스와 버그를 `Regression:`(한국어면 `회귀:`) 항목으로 가져온다. 기본 false |
 | 실행 제한 | [표준 아키텍처 §3](../00_architecture/01_architecture.ko.md#3-실행-제한) |
 
 필수 항목은 `url` 하나라서 `/bqa-setup https://your-site.example/` 처럼 URL 만 줘도 된다. query · hash 가 필요한 화면은 기본 URL 에서 UI 로 들어간다. 설정을 바꾸면 `/bqa-setup` 을 다시 한다. 이전 기록은 남는다. 예전 설정의 `mode` · `genre` · `profile` 은 무시하고 안내만 표시한다.
 
 여러 계정은 순차로 실행한다. 작업 디렉터리 · Chrome 데이터 디렉터리 · 포트 · namespace · Pi 세션을 계정마다 나눈다. 같은 Chrome 프로필의 탭은 로그인을 공유한다.
+
+### 4.1 출력 언어
+
+확인 창 · 알림 · 보고서는 영어로 나온다. 한국어로 보려면 Pi 를 시작할 때 환경 변수를 준다.
+
+```bash
+BROWSER_QA_LANG=ko pi --browser-namespace browser-qa-google-search
+```
+
+Windows PowerShell 에서는 `$env:BROWSER_QA_LANG = "ko"` 를 먼저 실행하고 Pi 를 시작한다.
 
 ## 5. 명령
 

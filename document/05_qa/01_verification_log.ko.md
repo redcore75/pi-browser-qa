@@ -21,7 +21,18 @@
 - type 의 인증 · 결제 칸 판별이 실제 사이트에서 맞는지, drag 가 Canvas 게임에서 동작하는지
 - 증거 참조 규칙을 작은 모델이 실제로 따르는지
 
-## 2. 2026-12-29 문장 요청으로 시작
+## 2. 2026-12-29 출력 언어
+
+macOS, Node 25.2.1 에서 실행했다. 변경: 출력 문구를 영어 기본으로 바꾸고 `BROWSER_QA_LANG=ko` 로 한국어 선택, 모델용 규칙 · 도구 결과 · SKILL.md 와 예제를 영어로 변경.
+
+| 명령 | 결과 |
+|---|---|
+| `npm run check` | 통과. 형식 · 타입 · 단위 테스트 38건 · 문서 링크 |
+| `npm run test:rpc` | 통과. 실제 Pi 1.12.0 + 모의 모델 · 하네스, 영어 출력 |
+
+바꾼 테스트와 새 테스트 2건이 구현 전에 실패하는 것을 확인했다. 실제 모델이 기록을 선택한 언어로 쓰는지는 확인하지 않았다.
+
+## 3. 2026-12-29 문장 요청으로 시작
 
 macOS, Node 25.2.1 에서 실행했다. 변경: 모델용 도구 `browser_qa_start` 추가, 문장 요청은 요청한 목표만 테스트, QA 종료 때 상태와 보고서 위치 알림.
 
@@ -32,7 +43,7 @@ macOS, Node 25.2.1 에서 실행했다. 변경: 모델용 도구 `browser_qa_sta
 
 새 테스트 4건은 구현 전에 실패하는 것을 확인했다. 모의 모델은 정해진 순서로 도구를 부르므로, 실제 모델이 문장을 듣고 `browser_qa_start` 를 고르는지는 확인하지 않았다.
 
-## 3. 2026-12-29 설정 단순화
+## 4. 2026-12-29 설정 단순화
 
 macOS, Node 25.2.1 에서 실행했다. 변경: 설정 `mode` · `genre` · `profile` 과 장르 추정 · 기록 제거, 기본 테스트 항목 통일, `regression` 을 true/false 설정으로 변경, 예제를 `generic` · `google-search` 로 정리. 예전 설정 파일의 제거된 항목은 무시하고 안내한다.
 
@@ -43,7 +54,7 @@ macOS, Node 25.2.1 에서 실행했다. 변경: 설정 `mode` · `genre` · `pro
 
 바꾼 테스트가 구현 전에 실패하는 것을 확인했다. 실제 사이트로는 실행하지 않았다.
 
-## 4. 2026-12-29 Chrome 자동 실행
+## 5. 2026-12-29 Chrome 자동 실행
 
 macOS, Node 25.2.1 에서 실행했다. 변경: `extensions/chrome.ts` 추가, `/bqa-start` 의 Chrome 자동 실행, 첫 `open` 의 하네스 자동 연결(`browser_setup` 을 `required` · 모의 도구 목록에 추가).
 
@@ -56,7 +67,7 @@ macOS 의 Pi 1.12.0 과 임시 설정 폴더에서 GitHub 설치 · 커밋 고�
 
 새 테스트 10건은 구현 전에 모듈 · export 가 없어 실패하는 것을 확인했다. Chrome 실행과 하네스 연결은 모의로만 확인했다.
 
-## 5. 2026-12-29 이름 정리
+## 6. 2026-12-29 이름 정리
 
 이름을 [표준 아키텍처 §1.1](../00_architecture/01_architecture.ko.md#11-이름-규칙) 의 규칙 하나로 맞췄다. 명령은 타이핑 길이 때문에 약자 `bqa` 를 쓴다. 동작은 바꾸지 않았다.
 
@@ -67,7 +78,7 @@ macOS 의 Pi 1.12.0 과 임시 설정 폴더에서 GitHub 설치 · 커밋 고�
 
 Pi 1.12.0 · pi-browser-harness 0.19.2 소스에 `bqa` · `browser-qa` · `browser_qa` 로 시작하는 명령 · 도구가 없어 이름이 겹치지 않는다.
 
-## 6. 2026-12-29 웹 모드 · 입력 조작
+## 7. 2026-12-29 웹 모드 · 입력 조작
 
 macOS, Node 25.2.1 에서 실행했다. 변경: 설정 `mode`(game 기본 · web), web 전용 프로필 · 케이스 · 보고서 제목, 두 모드 공통 조작 type · select · check · drag, type 전 인증 · 결제 칸 판별, 하네스 도구 6개 추가(`required` · 모의 도구 목록 함께 수정).
 
@@ -79,7 +90,7 @@ macOS, Node 25.2.1 에서 실행했다. 변경: 설정 `mode`(game 기본 · web
 - 새 테스트 5건과 바꾼 기존 테스트 2건(plan 인자)은 구현 전에 실패하는 것을 확인했다.
 - 하네스 도구 이름 · 인자 · 결과 필드는 npm 의 pi-browser-harness 0.19.2 패키지 소스를 읽어 확인했다. 콘솔 `records[].level · text`, 네트워크 `requests[].url · method · status · failed · durationMs` 로, 앞 절의 가정과 같다. 실제 Chrome 으로 호출한 것은 아니다.
 
-## 7. 2026-12-29 QA 기록 보강
+## 8. 2026-12-29 QA 기록 보강
 
 macOS, Node 25.2.1 에서 실행했다. 변경: pass · fail · bug · repro 증거에 이번 실행의 관찰 ID 또는 스크린샷 경로 요구, 케이스 기준(`expected`) · 실제(`actual`), 케이스 변경 이벤트, 버그 중복 거부와 `repro`, 행동 뒤 자동 진단과 메시지 · 경로 신호, regression 이월, 보고서의 평가 절을 관찰 메모로 변경.
 
@@ -90,7 +101,7 @@ macOS, Node 25.2.1 에서 실행했다. 변경: pass · fail · bug · repro 증
 
 새 테스트 10건 중 9건은 구현 전에 실패하는 것을 확인했다. 스크린샷 경로 참조 테스트는 기존 동작을 고정하는 용도라 처음부터 통과했다. 진단 필드는 모의 하네스로만 확인했다.
 
-## 8. 2026-12-29 구조 정리
+## 9. 2026-12-29 구조 정리
 
 macOS, Node 25.2.1 에서 실행했다.
 
@@ -99,9 +110,9 @@ macOS, Node 25.2.1 에서 실행했다.
 | `npm run check` | 통과. 형식 · 타입 · 단위 테스트 9건 · 문서 링크 |
 | `npm run test:rpc` | 통과. 실제 Pi 1.12.0 RPC + 모의 모델 · 하네스 |
 
-## 9. 0.1.0 최초 작성 시 기록
+## 10. 0.1.0 최초 작성 시 기록
 
-이 패키지를 처음 만들 때 남긴 기록을 옮겼다. 2026-12-29 에 다시 실행한 것은 §5 ~ §8 뿐이다.
+이 패키지를 처음 만들 때 남긴 기록을 옮겼다. 2026-12-29 에 다시 실행한 것은 §6 ~ §9 뿐이다.
 
 - `@earendil-works/pi-coding-agent@1.12.0` 과 `pi-browser-harness@0.19.2` 의 코드 · 문서 · 타입을 검사했다.
 - Pi API: registerTool, registerCommand, getAllTools, getActiveTools, setActiveTools, ctx.executeTool(`result.content` · `result.details`), nested tool 이벤트, session_before_compact, session_compact, session_compact_failed, context, agent_before_settle, agent_settled, session_shutdown.

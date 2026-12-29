@@ -4,9 +4,11 @@
 
 웹사이트(웹게임 포함)를 실제 Chrome 화면에서 조작하며 QA 하고, 결과를 디스크에 남기는 Pi 확장 · Skill 패키지다. Pi 1.12.0 + pi-browser-harness 0.19.2 를 전제로 한다. 모델은 Pi 에서 선택한 것을 그대로 사용한다(도구 호출 지원 필요). 서버 코드 · DB · 내부 API 는 건드리지 않는다. 현재 0.1.0 초기 검증판이다.
 
+출력은 영어가 기본이다. 확인 창 · 알림 · 보고서를 한국어로 보려면 `BROWSER_QA_LANG=ko` 로 Pi 를 시작한다.
+
 | 경로 | 내용 |
 |---|---|
-| `extensions/` | Pi 확장. `core.ts` 는 설정 · 상태 · 저장 · 보고서, `index.ts` 는 명령 · 이벤트 · 도구, `chrome.ts` 는 Chrome 자동 실행 |
+| `extensions/` | Pi 확장. `core.ts` 는 설정 · 상태 · 저장 · 보고서, `index.ts` 는 명령 · 이벤트 · 도구, `chrome.ts` 는 Chrome 자동 실행, `lang.ts` 는 출력 언어 |
 | `skills/browser-qa/` | 모델이 따르는 QA 진행 규칙 |
 | `examples/` | 설정 예제 |
 | `tests/` | 단위 테스트, 모의 모델 · 하네스 통합 테스트 |

@@ -7,8 +7,8 @@
   "maxFailures": 3,
   "objectives": [
     {
-      "title": "검색 결과 표시",
-      "expected": "검색창에 '서울 날씨'를 입력하고 실행하면 관련 결과가 표시된다"
+      "title": "Search results appear",
+      "expected": "Searching for 'Seoul weather' shows related results"
     }
   ]
 }

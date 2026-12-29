@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
+import { t } from './lang.ts'
 
 type Env = Record<string, string | undefined>
 export interface ChromeDeps {
@@ -72,14 +73,25 @@ export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing'
   for (const port of new Set([PORT, ...extra])) if (await d.isReady(port)) return 'existing'
 
   if (d.platform === 'linux' && !d.env.DISPLAY && !d.env.WAYLAND_DISPLAY)
-    throw Error('화면(DISPLAY)이 없어 Chrome을 띄울 수 없습니다. 운영 런북 §2의 Chrome 연결을 확인하세요.')
+    throw Error(
+      t(
+        'Cannot launch Chrome without a screen (DISPLAY). See section 2 of the operation runbook.',
+        '화면(DISPLAY)이 없어 Chrome을 띄울 수 없습니다. 운영 런북 §2의 Chrome 연결을 확인하세요.',
+      ),
+    )
   let exe: string | undefined
   for (const path of chromePaths(d.platform, d.env, d.home))
     if (await d.isExecutable(path)) {
       exe = path
       break
     }
-  if (!exe) throw Error('Chrome을 찾지 못했습니다. 설치하거나 운영 런북 §2대로 직접 띄운 뒤 다시 시작하세요.')
+  if (!exe)
+    throw Error(
+      t(
+        'Chrome was not found. Install it, or launch it yourself as in section 2 of the operation runbook, then start again.',
+        'Chrome을 찾지 못했습니다. 설치하거나 운영 런북 §2대로 직접 띄운 뒤 다시 시작하세요.',
+      ),
+    )
   try {
     await d.launch(exe, [
       '--remote-debugging-address=127.0.0.1',
@@ -89,7 +101,7 @@ export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing'
       'about:blank',
     ])
   } catch (e) {
-    throw Error('Chrome 실행 실패: ' + (e as Error).message)
+    throw Error(t('Could not launch Chrome: ', 'Chrome 실행 실패: ') + (e as Error).message)
   }
   const until = d.now() + WAIT_MS
   while (d.now() < until) {
@@ -97,6 +109,11 @@ export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing'
     if (await d.isReady(PORT)) return 'launched'
   }
   throw Error(
-    'Chrome을 띄웠지만 ' + PORT + ' 포트가 응답하지 않습니다. 테스트용 Chrome 창이 이미 있으면 닫고 다시 시작하세요.',
+    t(
+      'Chrome was launched but port ' +
+        PORT +
+        ' does not respond. If a test Chrome window is already open, close it and start again.',
+      'Chrome을 띄웠지만 ' + PORT + ' 포트가 응답하지 않습니다. 테스트용 Chrome 창이 이미 있으면 닫고 다시 시작하세요.',
+    ),
   )
 }

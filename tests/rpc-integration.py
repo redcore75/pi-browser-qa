@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(prefix='pi-browser-qa-rpc-') as temp:
  d=Path(temp);cfg=d/'config';cfg.mkdir();project=d/'project';project.mkdir()
  models={"providers":{"mock":{"baseUrl":f"http://127.0.0.1:{srv.server_port}/v1","apiKey":"mock","api":"openai-completions","models":[{"id":"mock","name":"Mock","reasoning":False,"input":["text"],"contextWindow":32768,"maxTokens":4096,"cost":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0}}]}}}
  (cfg/'models.json').write_text(json.dumps(models));(cfg/'settings.json').write_text(json.dumps({"defaultModel":"mock","defaultProvider":"mock","defaultThinkingLevel":"off","packages":[]}))
- env=dict(os.environ,PI_OFFLINE='1',PI_CODING_AGENT_DIR=str(cfg),BU_CDP_WS='ws://127.0.0.1:1/mock'); p=subprocess.Popen([str(r/'node_modules/.bin/pi'),'--mode','rpc','-e',str(r/'tests/fixtures/mock-harness.ts'),'-e',str(r/'extensions/index.ts')],cwd=project,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,env=env)
+ env=dict({k:v for k,v in os.environ.items() if k!='BROWSER_QA_LANG'},PI_OFFLINE='1',PI_CODING_AGENT_DIR=str(cfg),BU_CDP_WS='ws://127.0.0.1:1/mock'); p=subprocess.Popen([str(r/'node_modules/.bin/pi'),'--mode','rpc','-e',str(r/'tests/fixtures/mock-harness.ts'),'-e',str(r/'extensions/index.ts')],cwd=project,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,env=env)
  q=queue.Queue()
  def reader():
   for l in p.stdout:q.put(l)

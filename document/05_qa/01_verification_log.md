@@ -21,7 +21,18 @@ QA as a whole is not guaranteed until the following are confirmed. Keep a first 
 - Whether type's credential and payment field check is right on real sites, and whether drag works in Canvas games
 - Whether small models actually follow the evidence reference rules
 
-## 2. 2026-12-29 Starting from a plain-language request
+## 2. 2026-12-29 Output language
+
+Run on macOS with Node 25.2.1. Changes: output is English by default, with Korean available through `BROWSER_QA_LANG=ko`; the model's rules, tool results, SKILL.md, and the examples are now in English.
+
+| Command | Result |
+|---|---|
+| `npm run check` | Passed. Formatting, types, 38 unit tests, document links |
+| `npm run test:rpc` | Passed. Real Pi 1.12.0 with a mock model and mock harness, English output |
+
+The changed tests and the two new ones were confirmed to fail before the implementation. Whether a real model writes its records in the chosen language was not checked.
+
+## 3. 2026-12-29 Starting from a plain-language request
 
 Run on macOS with Node 25.2.1. Changes: added the model tool `browser_qa_start`; plain-language requests test only what was asked; the status and report location are shown when QA ends.
 
@@ -32,7 +43,7 @@ Run on macOS with Node 25.2.1. Changes: added the model tool `browser_qa_start`;
 
 The four new tests were confirmed to fail before the implementation. The mock model calls tools in a fixed order, so whether a real model picks `browser_qa_start` from a sentence was not checked.
 
-## 3. 2026-12-29 Simpler settings
+## 4. 2026-12-29 Simpler settings
 
 Run on macOS with Node 25.2.1. Changes: removed the `mode`, `genre`, and `profile` settings along with genre guessing and recording; unified the basic test items; made `regression` a true/false setting; reduced the examples to `generic` and `google-search`. Removed settings in older files are ignored with a notice.
 
@@ -43,7 +54,7 @@ Run on macOS with Node 25.2.1. Changes: removed the `mode`, `genre`, and `profil
 
 The changed tests were confirmed to fail before the implementation. Not run against a real site.
 
-## 4. 2026-12-29 Automatic Chrome launch
+## 5. 2026-12-29 Automatic Chrome launch
 
 Run on macOS with Node 25.2.1. Changes: added `extensions/chrome.ts`; `/bqa-start` launches Chrome; the first `open` connects the harness (`browser_setup` added to `required` and to the mock tool lists).
 
@@ -56,7 +67,7 @@ With Pi 1.12.0 on macOS and a temporary settings folder, the following worked: i
 
 The ten new tests were confirmed to fail before the implementation because the module and export did not exist. Launching Chrome and connecting the harness were checked only with mocks.
 
-## 5. 2026-12-29 Naming cleanup
+## 6. 2026-12-29 Naming cleanup
 
 Names were aligned to the single set of rules in [Architecture §1.1](../00_architecture/01_architecture.md#11-naming-rules). Commands use the short form `bqa` to save typing. Behavior did not change.
 
@@ -67,7 +78,7 @@ Names were aligned to the single set of rules in [Architecture §1.1](../00_arch
 
 The Pi 1.12.0 and pi-browser-harness 0.19.2 sources have no commands or tools starting with `bqa`, `browser-qa`, or `browser_qa`, so the names do not collide.
 
-## 6. 2026-12-29 Web mode and input operations
+## 7. 2026-12-29 Web mode and input operations
 
 Run on macOS with Node 25.2.1. Changes: the `mode` setting (game by default, or web); web-specific profiles, cases, and report title; type, select, check, and drag in both modes; a credential and payment field check before type; six more harness tools (`required` and the mock tool lists updated together).
 
@@ -77,9 +88,9 @@ Run on macOS with Node 25.2.1. Changes: the `mode` setting (game by default, or 
 | `npm run test:rpc` | Passed. Real Pi 1.12.0 RPC with a mock model and mock harness (16 tools) |
 
 - Five new tests and two changed tests (plan arguments) were confirmed to fail before the implementation.
-- Harness tool names, arguments, and result fields were confirmed by reading the source of the pi-browser-harness 0.19.2 npm package: `records[].level` and `text` for the console, and `requests[].url`, `method`, `status`, `failed`, and `durationMs` for the network. They match what the QA recording work (§7) assumed. They were not called against a real Chrome.
+- Harness tool names, arguments, and result fields were confirmed by reading the source of the pi-browser-harness 0.19.2 npm package: `records[].level` and `text` for the console, and `requests[].url`, `method`, `status`, `failed`, and `durationMs` for the network. They match what the QA recording work (§8) assumed. They were not called against a real Chrome.
 
-## 7. 2026-12-29 Stronger QA records
+## 8. 2026-12-29 Stronger QA records
 
 Run on macOS with Node 25.2.1. Changes: evidence for pass, fail, bug, and repro must cite an observation ID or screenshot path from this run; cases have a criterion (`expected`) and an outcome (`actual`); case change events; duplicate bugs refused, with `repro` added; automatic diagnostics after actions with message and path signals; regression carry-over; the report's evaluation section became observation notes.
 
@@ -90,7 +101,7 @@ Run on macOS with Node 25.2.1. Changes: evidence for pass, fail, bug, and repro 
 
 Nine of the ten new tests were confirmed to fail before the implementation. The screenshot path test passed from the start because it pins existing behavior. Diagnostic fields were checked only with the mock harness.
 
-## 8. 2026-12-29 Structure cleanup
+## 9. 2026-12-29 Structure cleanup
 
 Run on macOS with Node 25.2.1.
 
@@ -99,9 +110,9 @@ Run on macOS with Node 25.2.1.
 | `npm run check` | Passed. Formatting, types, 9 unit tests, document links |
 | `npm run test:rpc` | Passed. Real Pi 1.12.0 RPC with a mock model and mock harness |
 
-## 9. Records from the first 0.1.0 build
+## 10. Records from the first 0.1.0 build
 
-These were carried over from when the package was first made. Only §5–§8 were run again on 2026-12-29.
+These were carried over from when the package was first made. Only §6–§9 were run again on 2026-12-29.
 
 - Inspected the code, documents, and types of `@earendil-works/pi-coding-agent@1.12.0` and `pi-browser-harness@0.19.2`.
 - Pi API: registerTool, registerCommand, getAllTools, getActiveTools, setActiveTools, ctx.executeTool (`result.content`, `result.details`), nested tool events, session_before_compact, session_compact, session_compact_failed, context, agent_before_settle, agent_settled, session_shutdown.

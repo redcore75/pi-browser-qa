@@ -24,6 +24,7 @@ function fake(over: Partial<ChromeDeps> = {}) {
   return { deps, launched }
 }
 
+delete process.env.BROWSER_QA_LANG
 test('chrome paths cover macOS, Linux and Windows', () => {
   assert.equal(chromePaths('darwin', {}, '/home/qa')[0], '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
   assert.ok(chromePaths('linux', { PATH: '/usr/bin:/opt/bin' }, '/home/qa').includes('/opt/bin/google-chrome-stable'))
@@ -56,7 +57,7 @@ test('a closed Chrome is launched once with the test profile, on loopback only',
 })
 test('missing Chrome, missing display and no answer are reported', async () => {
   const none = fake({ isExecutable: async () => false })
-  await assert.rejects(ensureChrome(none.deps), /Chrome을 찾지 못했습니다/)
+  await assert.rejects(ensureChrome(none.deps), /Chrome was not found/)
   const headless = fake({ platform: 'linux', env: { PATH: '/usr/bin' } })
   await assert.rejects(ensureChrome(headless.deps), /DISPLAY/)
   assert.equal(headless.launched.length, 0)

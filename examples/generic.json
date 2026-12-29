@@ -7,9 +7,9 @@
   "maxFailures": 3,
   "objectives": [
     {
-      "title": "검색 결과 표시",
-      "expected": "검색어를 입력하고 실행하면 결과 목록이나 결과 없음 안내가 표시된다"
+      "title": "Search results appear",
+      "expected": "Entering a search term and submitting shows a result list or a no-results message"
     },
-    "회원가입 폼의 필수값 안내"
+    "Required field messages on the sign-up form"
   ]
 }

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createExtension } from '../extensions/index.ts'
 import { Store } from '../extensions/core.ts'
+delete process.env.BROWSER_QA_LANG
 const names = [
   'browser_new_tab',
   'browser_current_tab',
@@ -124,7 +125,7 @@ test('QA lifecycle, browser adapter, compaction, pause/resume and report', async
     assert.ok(!f.active().includes('bash'))
     assert.equal(f.events.tool_call({ toolName: 'bash' }).block, true)
     await f.tool('browser_qa_page', { op: 'open' })
-    const obs = f.text(await f.tool('browser_qa_page', { op: 'observe' })).match(/관찰 ID: (\w+)/)![1]
+    const obs = f.text(await f.tool('browser_qa_page', { op: 'observe' })).match(/Observation ID: (\w+)/)![1]
     await f.tool('browser_qa_record', { op: 'case', id: 'Q1', result: 'pass', evidence: '관찰 ' + obs })
     f.events.session_before_compact()
     f.events.session_compact()
@@ -167,7 +168,7 @@ async function running() {
   await f.command('bqa-setup', 'https://game.test/')
   await f.command('bqa-start')
   await f.tool('browser_qa_page', { op: 'open' })
-  const obs = f.text(await f.tool('browser_qa_page', { op: 'observe' })).match(/관찰 ID: (\w+)/)![1]
+  const obs = f.text(await f.tool('browser_qa_page', { op: 'observe' })).match(/Observation ID: (\w+)/)![1]
   return { f, obs }
 }
 const events = (f: any) =>
@@ -180,7 +181,7 @@ test('pass/fail need a reference from this run; blocked needs only a reason', as
   try {
     assert.match(
       f.text(await f.tool('browser_qa_record', { op: 'case', id: 'Q1', result: 'pass', evidence: '화면에서 확인함' })),
-      /QA 기록 오류/,
+      /QA record error/,
     )
     assert.equal(f.store.load()?.cases[0].result, 'pending')
     await f.tool('browser_qa_record', { op: 'case', id: 'Q1', result: 'pass', evidence: obs, actual: '첫 화면 표시' })
@@ -234,13 +235,13 @@ test('bugs need a reference, duplicates are refused, repro counts confirmations'
       expected: '지급',
       actual: '없음',
     }
-    assert.match(f.text(await f.tool('browser_qa_record', { ...bug, evidence: '봤음' })), /QA 기록 오류/)
+    assert.match(f.text(await f.tool('browser_qa_record', { ...bug, evidence: '봤음' })), /QA record error/)
     await f.tool('browser_qa_record', { ...bug, evidence: obs })
     assert.match(f.text(await f.tool('browser_qa_record', { ...bug, title: ' 보상  미지급 ', evidence: obs })), /B1/)
     assert.equal(f.store.load()?.bugs.length, 1)
     assert.match(
       f.text(await f.tool('browser_qa_record', { op: 'repro', id: 'B1', evidence: '다시 봄' })),
-      /QA 기록 오류/,
+      /QA record error/,
     )
     await f.tool('browser_qa_record', { op: 'repro', id: 'B1', evidence: obs })
     assert.equal(f.store.load()?.bugs[0].reproduced, 1)
@@ -253,7 +254,7 @@ test('actions collect diagnostics automatically with message and path, without q
   try {
     const out = f.text(await f.tool('browser_qa_page', { op: 'click', ref: 'e1' }))
     assert.ok(f.calls.includes('browser_console'))
-    assert.match(out, /콘솔 error/)
+    assert.match(out, /console errors: 1/)
     const sig = f.store.load()!.signals.map((x) => x.kind + ' ' + x.value)
     assert.ok(sig.some((x) => x.includes('TypeError: reward is undefined')))
     assert.ok(sig.some((x) => x.includes('500 POST game.test/api/reward')))
@@ -270,7 +271,7 @@ test('regression setup carries previous failures of the same origin', async () =
     writeFileSync(join(f.cwd, 'reg.json'), JSON.stringify({ url: 'https://game.test/', regression: true }))
     await f.command('bqa-setup', 'reg.json')
     const s = f.store.load()!
-    assert.ok(s.cases.some((c) => c.title === '회귀: 핵심 기능 흐름'))
+    assert.ok(s.cases.some((c) => c.title === 'Regression: Core feature flow'))
   } finally {
     f.cleanup()
   }
@@ -279,13 +280,13 @@ test('type refuses sensitive fields and never stores typed text', async () => {
   const { f } = await running()
   try {
     f.setField('sensitive')
-    assert.match(f.text(await f.tool('browser_qa_page', { op: 'type', ref: 'e3', text: 'hunter2' })), /QA 오류/)
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'type', ref: 'e3', text: 'hunter2' })), /QA error/)
     assert.ok(!f.calls.includes('browser_type'))
     f.setField('ok')
     await f.tool('browser_qa_page', { op: 'type', ref: 'e3', text: '용사' })
     assert.deepEqual(f.args.browser_focus, { ref: 'e3' })
     assert.deepEqual(f.args.browser_type, { ref: 'e3', text: '용사' })
-    assert.match(f.text(await f.tool('browser_qa_page', { op: 'type', text: '용사' })), /QA 오류/)
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'type', text: '용사' })), /QA error/)
     const log = readFileSync(join(f.store.dir(f.store.load()!), 'events.jsonl'), 'utf8')
     assert.ok(!log.includes('용사') && !log.includes('hunter2'))
     assert.ok(!JSON.stringify(f.store.load()).includes('용사'))
@@ -298,12 +299,12 @@ test('drag, select and check map to harness tools', async () => {
   try {
     await f.tool('browser_qa_page', { op: 'drag', x: 10, y: 20, toX: 300, toY: 40 })
     assert.deepEqual(f.args.browser_drag_and_drop, { startX: 10, startY: 20, endX: 300, endY: 40 })
-    assert.match(f.text(await f.tool('browser_qa_page', { op: 'drag', x: 10, y: 20 })), /QA 오류/)
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'drag', x: 10, y: 20 })), /QA error/)
     await f.tool('browser_qa_page', { op: 'select', ref: 'e4', option: '어려움' })
     assert.deepEqual(f.args.browser_select_option, { ref: 'e4', label: '어려움' })
     await f.tool('browser_qa_page', { op: 'check', ref: 'e5', checked: true })
     assert.deepEqual(f.args.browser_set_checked, { ref: 'e5', checked: true })
-    assert.match(f.text(await f.tool('browser_qa_page', { op: 'check', ref: 'e5' })), /QA 오류/)
+    assert.match(f.text(await f.tool('browser_qa_page', { op: 'check', ref: 'e5' })), /QA error/)
   } finally {
     f.cleanup()
   }
@@ -323,7 +324,7 @@ test('start brings Chrome up first and stays ready when that fails', async () =>
     f.setChrome(async () => 'launched')
     await f.command('bqa-start')
     assert.equal(f.store.load()?.status, 'running')
-    assert.ok(f.notices.some((n) => n.includes('테스트용 Chrome')))
+    assert.ok(f.notices.some((n) => n.includes('test Chrome')))
   } finally {
     f.cleanup()
   }
@@ -387,8 +388,8 @@ test('setup accepts an old config file and says which settings it ignored', asyn
     assert.equal(f.store.load()?.status, 'ready')
     assert.match(f.notices.at(-1)!, /mode, profile/)
     await f.command('bqa-start')
-    assert.match(f.prompts[0], /^웹 QA/)
-    assert.match(f.prompts[0], /다른 이용자/)
+    assert.match(f.prompts[0], /^Web QA/)
+    assert.match(f.prompts[0], /other users/)
   } finally {
     f.cleanup()
   }
@@ -446,7 +447,7 @@ test('a request does not start when refused, without a UI, aborted, or invalid',
   const headless = fixture()
   const aborted = withConfirm(true)
   try {
-    assert.match(no.f.text(await no.f.tool('browser_qa_start', ask)), /거절/)
+    assert.match(no.f.text(await no.f.tool('browser_qa_start', ask)), /declined/)
     await no.f.events.agent_settled({ aborted: false }, no.f.ctx)
     assert.equal(no.f.store.load(), null)
     assert.equal(no.f.events.tool_call({ toolName: 'bash' }), undefined)
@@ -474,8 +475,26 @@ test('a running QA refuses another request', async () => {
   try {
     f.ctx.hasUI = true
     f.ctx.ui.confirm = async () => true
-    assert.match(f.text(await f.tool('browser_qa_start', ask)), /실행 중/)
+    assert.match(f.text(await f.tool('browser_qa_start', ask)), /already running/)
   } finally {
+    f.cleanup()
+  }
+})
+test('dialogs and notices follow the chosen language; model instructions stay English', async () => {
+  const { f, asked } = withConfirm(true)
+  try {
+    await f.tool('browser_qa_start', { url: 'https://game.test/' })
+    assert.doesNotMatch(asked[0], /[가-힣]/)
+    await f.events.agent_settled({ aborted: true }, f.ctx)
+    process.env.BROWSER_QA_LANG = 'ko'
+    await f.command('bqa-setup', 'https://game.test/')
+    assert.match(f.notices.at(-1)!, /설정 완료/)
+    await f.command('bqa-start')
+    assert.match(asked[1], /맞습니까/)
+    assert.match(f.prompts[0], /^Web QA/)
+    assert.match(f.prompts[0], /in Korean/)
+  } finally {
+    delete process.env.BROWSER_QA_LANG
     f.cleanup()
   }
 })

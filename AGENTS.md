@@ -27,7 +27,7 @@ npm run format     # apply formatting
 3. Do not write the full raw DOM, response bodies, or credentials to disk. Pass every external string you store through `clean()`.
 4. Do not record an item as passed if it was not run. Do not put scores in reports.
 5. When adding or removing a harness tool, update `required` in `extensions/index.ts` and the mock tool lists in `tests/` together.
-6. When you change code, update the affected `document/` files in the same task. For documents, the README, and this file, change the English version (`name.md`) and the Korean version (`name.ko.md`) together.
+6. When you change code, update the affected `document/` files in the same task. For documents, the README, and this file, change the English version (`name.md`) and the Korean version (`name.ko.md`) together. Output people read is written in both languages with `t('English', '한국어')`.
 
 ## How to work
 

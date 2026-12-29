@@ -4,11 +4,11 @@ English | [한국어](README.ko.md)
 
 A Pi extension and skill package that tests websites, including web games, by operating them in a real Chrome window and saving the results to disk. It requires Pi 1.12.0 and pi-browser-harness 0.19.2. It uses whichever model you have selected in Pi, as long as that model supports tool calling. It does not touch server code, databases, or internal APIs. This is 0.1.0, an early release that is still being verified.
 
-Command output, dialogs, and reports are in Korean.
+Output is in English. To get dialogs, notices, and reports in Korean, start Pi with `BROWSER_QA_LANG=ko`.
 
 | Path | Contents |
 |---|---|
-| `extensions/` | The Pi extension. `core.ts` handles settings, state, storage, and reports; `index.ts` handles commands, events, and tools; `chrome.ts` launches Chrome |
+| `extensions/` | The Pi extension. `core.ts` handles settings, state, storage, and reports; `index.ts` handles commands, events, and tools; `chrome.ts` launches Chrome; `lang.ts` picks the output language |
 | `skills/browser-qa/` | QA rules the model follows |
 | `examples/` | Example settings files |
 | `tests/` | Unit tests and an integration test with a mock model and mock harness |
