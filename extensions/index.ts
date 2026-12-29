@@ -72,8 +72,8 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
   let savedTools: string[] | null = null
   let lock: string | null = null
   let busy = false
-  // 문장 요청으로 승인받은 설정. 에이전트가 멈추면 시작한다.
-  let requested: Config | null = null
+  // 문장 요청으로 승인받은 설정, 또는 멈춘 실행의 재개 요청. 에이전트가 멈추면 시작한다.
+  let requested: Config | 'resume' | null = null
   let lastProgress = ''
   let lastCollect = 0
   const save = () => {
@@ -122,6 +122,9 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
     store.event(state, status, { reason: state.reason })
     store.report(state)
   }
+  /** 멈춘 실행을 이어 갈 수 없는 이유. 이어 갈 수 있으면 null. */
+  const blocker = (s: State | null) =>
+    s?.status === 'paused' && s.cases.some((c) => c.result === 'pending') ? budget(s) : 'No paused run to continue'
   function active(): State {
     if (!state || state.status !== 'running')
       throw Error(
@@ -417,15 +420,32 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
         )
       restore()
       if (state)
-        notify(ctx, 'QA ' + state.status + ': ' + state.reason + t('\nReport: ', '\n보고서: ') + store.report(state))
+        notify(
+          ctx,
+          'QA ' +
+            state.status +
+            ': ' +
+            state.reason +
+            (blocker(state)
+              ? ''
+              : t(
+                  '\nTo continue in the same tab: enter /bqa-resume, or reply that you are done.',
+                  '\n같은 탭에서 이어서 하려면: /bqa-resume 을 입력하거나, 다 했다고 답하세요.',
+                )) +
+            t('\nReport: ', '\n보고서: ') +
+            store.report(state),
+        )
     }
     if (!requested) return
     const c = requested
     requested = null
     if (e.aborted) return
     try {
-      setup(c, !c.objectives.length)
-      await start(ctx, false, true)
+      if (c === 'resume') await start(ctx, true, true)
+      else {
+        setup(c, !c.objectives.length)
+        await start(ctx, false, true)
+      }
     } catch (err) {
       ctx.ui.notify(clean((err as Error).message, 350), 'error')
     }
@@ -495,6 +515,7 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
     promptSnippet: 'Start website QA (testing with recorded results and a report) from a user request',
     promptGuidelines: [
       'When the user gives a URL and asks to test, check, or QA it, call browser_qa_start instead of operating the page with other browser_* tools. If there is no URL, ask for it first.',
+      'To continue a paused run, for example after the user logged in, call browser_qa_resume, not browser_qa_start.',
     ],
     exposure: 'model-only',
     executionMode: 'sequential',
@@ -509,11 +530,22 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
           { maxItems: 12, description: 'Only what the user asked for. Omit to run the basic checks.' },
         ),
       ),
+      restart: Type.Optional(
+        Type.Boolean({
+          description: 'Drop the paused run on this site and open a new tab. Only when the user wants a new test',
+        }),
+      ),
     }),
     async execute(_id, p, _signal, _up, ctx) {
       try {
         if (lock) throw Error('QA is already running')
         const c = config({ url: p.url, objectives: p.goals })
+        const old = store.load()
+        // 새 실행은 새 탭을 열어 그 탭의 로그인을 잃는다. 이어 갈 수 있는 실행이 있으면 먼저 재개로 돌린다.
+        if (!p.restart && old?.targetId && !blocker(old) && sameOrigin(c.url, old.config.url))
+          return textResult(
+            'Not started: a paused run on this site can continue in its own tab, where the user may have logged in. If the user wants to continue, call browser_qa_resume. If the user wants a new test, call browser_qa_start again with restart: true.',
+          )
         if (!ctx.hasUI)
           throw Error('Cannot show a confirmation dialog. The user must start with /bqa-setup and /bqa-start')
         const goals = c.objectives.length
@@ -531,6 +563,27 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
         return { ...textResult('Approved. QA starts when this response ends.'), terminate: true }
       } catch (e) {
         return textResult('QA start error: ' + clean((e as Error).message, 300))
+      }
+    },
+  })
+  pi.registerTool({
+    name: 'browser_qa_resume',
+    label: 'Browser QA resume',
+    description:
+      'Continue the paused QA run in the same browser tab, with its results and limits. Call it when the user says to continue or that the login or other requested step is done. QA continues after this response.',
+    promptSnippet: 'Continue a paused website QA run in the same tab',
+    exposure: 'model-only',
+    executionMode: 'sequential',
+    parameters: Type.Object({}),
+    async execute() {
+      try {
+        if (lock) throw Error('QA is already running')
+        const why = blocker(store.load())
+        if (why) throw Error(why + '. Tell the user; a new run needs browser_qa_start')
+        requested = 'resume'
+        return { ...textResult('QA continues in the same tab when this response ends.'), terminate: true }
+      } catch (e) {
+        return textResult('QA resume error: ' + clean((e as Error).message, 300))
       }
     },
   })
@@ -628,7 +681,9 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
             try {
               await call('browser_switch_tab', { targetId: s.targetId })
             } catch {
-              throw Error('Could not recover the saved tab. Set up a new run or restore the earlier harness session.')
+              throw Error(
+                'Could not recover the saved tab. Pause and tell the user that the tab is gone and a new test is needed (browser_qa_start with restart: true, or /bqa-setup).',
+              )
             }
           } else {
             const newTab = () => call('browser_new_tab', { url: s.config.url })
@@ -818,7 +873,8 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
       try {
         const s = active()
         const last = p.op === 'case' && p.result && s.cases.every((c) => (c.id === p.id) === (c.result === 'pending'))
-        if (p.op === 'pause' || p.op === 'finish' || last) {
+        // 일시 중지에서는 사용자가 로그인할 탭을 찾도록 표시를 남긴다.
+        if (p.op === 'finish' || last) {
           await unmark(s, ctx, signal)
           active()
         }
@@ -881,7 +937,12 @@ export function createExtension(pi: ExtensionAPI, chrome: () => Promise<'existin
           )
         save()
         store.event(s, 'record', { op: p.op, id: p.id ?? null })
-        return textResult(JSON.stringify(summary(s)))
+        return textResult(
+          JSON.stringify(summary(s)) +
+            (p.op === 'pause'
+              ? '\nTell the user exactly what to do, in the tab titled [QA], and that to continue they enter /bqa-resume or reply that they are done. On that reply call browser_qa_resume; it continues in the same tab.'
+              : ''),
+        )
       } catch (e) {
         return textResult('QA record error: ' + clean((e as Error).message, 300))
       }

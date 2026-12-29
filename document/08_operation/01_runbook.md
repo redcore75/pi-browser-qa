@@ -212,14 +212,14 @@ Go to https://www.google.com/, search for "Seoul weather", and test that results
 ```
 
 - If the model operates the browser directly instead of starting QA, press Escape and use the commands above. Such actions have no QA records or limits.
-- When QA ends or pauses, the status and report location are shown.
+- When QA ends or pauses, the status and report location are shown. If a paused run can continue, the notice also says how: `/bqa-resume`, or a reply that you are done.
 
 - If the harness is not connected yet, QA connects it in its first step. This may open a GitHub tab to test the connection.
 - Check the connection with `/browser-status`. If it does not connect automatically, run `/browser-setup` yourself. To keep Chrome in front while it is being operated, use `/browser-background off` (the setting is remembered).
 - If the daemon is connected to a different Chrome, stop only the harness daemon and reconnect. Do not quit Chrome entirely.
 - QA opens its own tab and does not operate other tabs.
-- The tab being controlled shows an orange QA icon and `[QA]` before its title. After a page change the mark returns at the next operation. When QA ends it is removed right away or, if you stopped it yourself or it hit a limit or error, 5 minutes after the last operation. Reloading the tab also removes it.
-- If a login screen or authentication on another origin appears, pause, sign in yourself in that tab with a test account, then run `/bqa-resume`.
+- The tab being controlled shows an orange QA icon and `[QA]` before its title. After a page change the mark returns at the next operation. When QA ends it is removed right away or, if QA was paused, you stopped it yourself, or it hit a limit or error, 5 minutes after the last operation. Reloading the tab also removes it.
+- If a login screen or authentication on another origin appears, QA pauses. Sign in yourself with a test account in the tab marked `[QA]`, then reply that you are done or run `/bqa-resume`. QA continues in the same tab. It never types passwords, even if you give them in the request.
 
 ## 4. Settings file
 
@@ -233,7 +233,7 @@ Go to https://www.google.com/, search for "Seoul weather", and test that results
 
 Only `url` is required, so you can pass just a URL, as in `/bqa-setup https://your-site.example/`. If a screen needs a query or hash, reach it through the UI from the base URL. After changing the settings, run `/bqa-setup` again; earlier records are kept. `mode`, `genre`, and `profile` in older settings files are ignored with a notice.
 
-Test several accounts one after another. Use a separate working directory, Chrome data directory, port, namespace, and Pi session for each account. Tabs in the same Chrome profile share sign-ins.
+Test several accounts one after another. Use a separate working directory, Chrome data directory, port, namespace, and Pi session for each account. Tabs in the same Chrome profile usually share sign-ins, but some sites keep them per tab.
 
 ### 4.1 Output language
 

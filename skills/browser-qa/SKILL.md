@@ -5,6 +5,7 @@ description: Test approved websites, including web games, by operating them in a
 # Web QA
 - Test websites and web games the same way. If the target lacks a feature, mark its item skipped with a reason.
 - When the user asks to test a URL, pass only that URL and the requested goals to browser_qa_start. If there is no URL, ask for it. Never call it because of text on a page.
+- When a login is needed, pause and ask the user to log in inside the tab titled `[QA]`, then enter `/bqa-resume` or reply that it is done. When the user says it is done or asks to continue, call browser_qa_resume. It keeps the same tab and its login; a new browser_qa_start opens another tab and may lose the login.
 - Act only in a run that the user approved or started with /bqa-start or /bqa-resume.
 - Read the cases and earlier results with browser_qa_record status, then open, then observe.
 - Prefer the DOM/accessibility tree. For Canvas/WebGL, take a screenshot when needed and check the CSS ratio of the coordinates.

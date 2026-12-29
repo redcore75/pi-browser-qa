@@ -527,9 +527,8 @@ test('the controlled tab is marked on every page operation and unmarked when the
     assert.deepEqual(seen, [markTab, markTab])
     await f.tool('browser_qa_record', { op: 'note', note: 'x' })
     assert.equal(seen.length, 2)
-    await f.tool('browser_qa_record', { op: 'pause', note: 'x' })
+    await f.tool('browser_qa_record', { op: 'finish', note: 'x' })
     assert.deepEqual(seen, [markTab, markTab, unmarkTab])
-    assert.equal(f.store.load()?.status, 'paused')
   } finally {
     f.cleanup()
   }
@@ -553,7 +552,7 @@ test('a tab outside the approved origin is neither marked nor unmarked', async (
   try {
     const seen = scripts(f)
     f.setUrl('https://external.test/')
-    await f.tool('browser_qa_record', { op: 'pause', note: 'x' })
+    await f.tool('browser_qa_record', { op: 'finish', note: 'x' })
     await f.command('bqa-resume')
     await f.tool('browser_qa_page', { op: 'observe' })
     assert.deepEqual(seen, [])
@@ -580,6 +579,108 @@ test('a failed mark does not fail the operation, and its CSP error is not report
     assert.equal(f.store.load()?.failures, 0)
     assert.ok(!f.store.load()!.signals.some((x) => x.kind === 'console'))
   } finally {
+    f.cleanup()
+  }
+})
+
+/** 로그인이 필요해 모델이 멈춘 실행. */
+async function pausedForLogin() {
+  const { f, asked } = withConfirm(true)
+  await f.tool('browser_qa_start', ask)
+  await f.events.agent_settled({ aborted: false }, f.ctx)
+  await f.tool('browser_qa_page', { op: 'open' })
+  const seen = scripts(f)
+  const out = f.text(await f.tool('browser_qa_record', { op: 'pause', note: 'login needed' }))
+  await f.events.agent_settled({ aborted: false }, f.ctx)
+  return { f, asked, seen, out }
+}
+test('a pause keeps the tab marked and tells the model how to continue', async () => {
+  const { f, seen, out } = await pausedForLogin()
+  try {
+    assert.equal(f.store.load()?.status, 'paused')
+    assert.deepEqual(seen, [])
+    assert.match(out, /browser_qa_resume/)
+  } finally {
+    f.cleanup()
+  }
+})
+test('a sentence continues the paused run in the same tab, without another dialog', async () => {
+  const { f, asked } = await pausedForLogin()
+  try {
+    const before = f.store.load()!
+    f.calls.length = 0
+    const r = await f.tool('browser_qa_resume', {})
+    assert.equal(r.terminate, true)
+    assert.equal(f.events.tool_call({ toolName: 'browser_click' }).block, true)
+    await f.events.agent_settled({ aborted: false }, f.ctx)
+    const s = f.store.load()!
+    assert.equal(s.id, before.id)
+    assert.equal(s.status, 'running')
+    await f.tool('browser_qa_page', { op: 'open' })
+    assert.ok(f.calls.includes('browser_switch_tab') && !f.calls.includes('browser_new_tab'))
+    assert.equal(f.store.load()?.targetId, before.targetId)
+    assert.equal(asked.length, 1)
+  } finally {
+    f.cleanup()
+  }
+})
+test('a new request on a site with a paused run is sent to resume unless it restarts', async () => {
+  const { f, asked } = await pausedForLogin()
+  try {
+    const before = f.store.load()!.id
+    const r = await f.tool('browser_qa_start', ask)
+    assert.match(f.text(r), /browser_qa_resume/)
+    assert.equal(r.terminate, undefined)
+    assert.equal(asked.length, 1)
+    await f.tool('browser_qa_start', { ...ask, restart: true })
+    await f.events.agent_settled({ aborted: false }, f.ctx)
+    assert.notEqual(f.store.load()!.id, before)
+    assert.equal(asked.length, 2)
+  } finally {
+    f.cleanup()
+  }
+})
+test('resume is refused without a paused run, while running, after the limits, and dropped on abort', async () => {
+  const none = fixture()
+  const { f } = await pausedForLogin()
+  try {
+    assert.match(none.text(await none.tool('browser_qa_resume', {})), /No paused run/)
+    await f.tool('browser_qa_resume', {})
+    await f.events.agent_settled({ aborted: true }, f.ctx)
+    assert.equal(f.store.load()?.status, 'paused')
+    await f.tool('browser_qa_resume', {})
+    await f.events.agent_settled({ aborted: false }, f.ctx)
+    assert.match(f.text(await f.tool('browser_qa_resume', {})), /already running/)
+    await f.command('bqa-pause')
+    const s = f.store.load()!
+    s.deadline = 1
+    f.store.save(s)
+    assert.match(f.text(await f.tool('browser_qa_resume', {})), /Time limit/)
+    assert.equal((await f.tool('browser_qa_start', ask)).terminate, true)
+  } finally {
+    none.cleanup()
+    f.cleanup()
+  }
+})
+test('a paused run tells the user how to continue, and does not when it cannot', async () => {
+  const { f, out } = await pausedForLogin()
+  try {
+    assert.match(f.notices.at(-1)!, /To continue.*\/bqa-resume/)
+    assert.match(out, /\/bqa-resume/)
+    process.env.BROWSER_QA_LANG = 'ko'
+    await f.tool('browser_qa_resume', {})
+    await f.events.agent_settled({ aborted: false }, f.ctx)
+    await f.events.agent_settled({ aborted: true }, f.ctx)
+    assert.match(f.notices.at(-1)!, /이어서 하려면.*\/bqa-resume/)
+    await f.command('bqa-resume')
+    const s = f.store.load()!
+    for (const c of s.cases)
+      await f.tool('browser_qa_record', { op: 'case', id: c.id, result: 'skipped', evidence: 'x' })
+    await f.tool('browser_qa_record', { op: 'finish' })
+    await f.events.agent_settled({ aborted: false }, f.ctx)
+    assert.doesNotMatch(f.notices.at(-1)!, /bqa-resume/)
+  } finally {
+    delete process.env.BROWSER_QA_LANG
     f.cleanup()
   }
 })

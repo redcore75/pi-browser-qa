@@ -28,7 +28,7 @@ Every identifier starts with the namespace `browser-qa`, and separators follow t
 | Package | `pi-` + namespace (Pi package convention) | `pi-browser-qa` |
 | Skill | kebab-case | `browser-qa` (`skills/browser-qa/SKILL.md`) |
 | Commands | `/bqa-<verb>` (`bqa` = browser-qa) | setup, start, resume, status, plan, pause, stop, report |
-| Model tools | `browser_qa_<target>` | `browser_qa_page` (operate and observe the page), `browser_qa_record` (record results), `browser_qa_start` (start from a plain-language request) |
+| Model tools | `browser_qa_<target>` | `browser_qa_page` (operate and observe the page), `browser_qa_record` (record results), `browser_qa_start` (start from a plain-language request), `browser_qa_resume` (continue a paused run) |
 | Message customType | `browser-qa-<purpose>` | `browser-qa-checkpoint`, `browser-qa-recovery` |
 | Run records and default settings | The namespace itself | `.browser-qa/`, `browser-qa.json` |
 | Example settings | `<target>.json` | `generic`, `google-search` |
@@ -70,7 +70,7 @@ When QA starts, the current tool list is saved and the model sees only the two t
 - type checks the focused field with a fixed, read-only expression. It refuses to type if the field has `type=password`, an autocomplete value containing password, one-time-code, or cc-, or a name or id containing passw, pwd, otp, cvc, cvv, or cardnum. This is a heuristic and can miss credential fields with other names.
 - `browser_execute_js` is used only for that expression and the fixed tab-mark expressions below. The model has no way to pass its own.
 - After each tab and origin check, the controlled tab gets a QA icon and a `[QA]` title prefix. The mark changes only the icon links and the title in the page, and a failure to mark does not fail the operation.
-- The mark is removed when the model pauses, finishes, or records the last pending item. Tools cannot be called from commands or events, so in other endings (user pause or stop, limits, errors) the page removes the mark by itself 5 minutes after the last operation.
+- The mark is removed when the model finishes or records the last pending item. A pause by the model keeps it, so that the user can find the tab to log in to. Tools cannot be called from commands or events, so after a pause or any other ending (user stop, limits, errors) the page removes the mark by itself 5 minutes after the last operation.
 - If the site's security policy blocks the icon, only the title is marked. The console error this causes is left out of diagnostics.
 - Typed text is not written to `state.json` or `events.jsonl`; events keep only the op and ref. The harness repeats the typed value in its result text, so it does remain in the Pi session history.
 
@@ -102,7 +102,9 @@ Outside a QA run, the model can see `browser_qa_start`. When the user gives an a
 - QA starts only after the user approves a dialog showing the address and goals. Where no dialog can be shown, the request is refused. This is what stops a misread address or a call prompted by text on a page.
 - On approval, the settings are held in memory and the response ends. Saving the settings and starting happen on `agent_settled`; from there it works like `/bqa-start`. Tool calls in between are blocked. If the user aborts, the request is dropped.
 - If goals are given, only those are tested; otherwise the five basic items are. `/bqa-setup` still adds goals to the basic items.
-- Whether the model picks this tool depends on the model. If it does not, start with the commands.
+- When the user says to continue, or that a login is done, the model calls `browser_qa_resume`. The paused run goes on in its saved tab with its results and limits. There is no second dialog, because the address and goals were already approved.
+- If a paused run on the same origin can still continue, `browser_qa_start` does not start; it points the model to `browser_qa_resume`. A new run needs `restart: true`. This is because a new run opens a new tab, and a site that keeps its login per tab would ask for it again.
+- Whether the model picks these tools depends on the model. If it does not, use the commands.
 
 ### 2.4 Automatic Chrome launch
 

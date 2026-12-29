@@ -5,7 +5,11 @@ r=Path(__file__).resolve().parent.parent
 steps=[("browser_qa_page",{"op":"open"}),("browser_qa_page",{"op":"observe"}),("browser_qa_record",{"op":"case","id":"Q1","result":"pass","evidence":"mock observation "+hashlib.sha256("건설 병력 정찰".encode()).hexdigest()[:12]}),("browser_qa_record",{"op":"pause","note":"mock test done"})]
 # 두 번째 요청: 문장으로 부탁하면 모델이 browser_qa_start 를 부르고, 확인 뒤 QA 가 시작된다.
 ASK=len(steps)+1
-steps+=[None,("browser_qa_start",{"url":"https://example.test/","goals":[{"title":"문장 요청 확인","expected":"첫 화면이 표시된다"}]}),*steps]
+steps+=[None,("browser_qa_start",{"url":"https://example.test/","restart":True,"goals":[{"title":"문장 요청 확인","expected":"첫 화면이 표시된다"}]}),*steps]
+# 세 번째 요청: 멈춘 실행을 문장으로 이어 간다. 새 실행을 만들지 않고 확인 창도 띄우지 않는다.
+steps[-2]=("browser_qa_record",{"op":"note","note":"waiting for login"})
+RESUME=len(steps)+1
+steps+=[None,("browser_qa_resume",{}),("browser_qa_page",{"op":"open"}),("browser_qa_page",{"op":"observe"}),steps[2],steps[3]]
 requests=[]
 class Server(BaseHTTPRequestHandler):
  def do_POST(self):
@@ -55,9 +59,17 @@ with tempfile.TemporaryDirectory(prefix='pi-browser-qa-rpc-') as temp:
    if x.get("type")=="agent_settled":settled+=1
   s=json.loads((project/'.browser-qa/current.json').read_text());s=json.loads((project/'.browser-qa/runs'/s['id']/'state.json').read_text());print("ASK FINAL",s['status'],s['reason'],s['cases'],flush=True)
   assert s['id']!=first and confirms==1
-  assert s['status']=='paused' and [(c['title'],c['result']) for c in s['cases']]==[("문장 요청 확인","pass")]
+  assert s['status']=='paused' and [(c['title'],c['result']) for c in s['cases']]==[("문장 요청 확인","pending")]
+  second=s['id'];settled=0
+  send({"id":"resume","type":"prompt","message":"로그인 했어"})
+  while settled<2:
+   x=json.loads(q.get(timeout=20))
+   assert not (x.get("type")=="extension_ui_request" and x.get("method")=="confirm")
+   if x.get("type")=="agent_settled":settled+=1
+  s=json.loads((project/'.browser-qa/current.json').read_text());s=json.loads((project/'.browser-qa/runs'/s['id']/'state.json').read_text());print("RESUME FINAL",s['id']==second,s['status'],s['cases'][0]['result'],flush=True)
+  assert s['id']==second and s['cases'][0]['result']=='pass' and "browser_qa_resume" in requests[RESUME]
   assert "browser_qa_start" in requests[ASK]
-  assert all(set(names)=={"browser_qa_page","browser_qa_record"} for i,names in enumerate(requests) if i not in (ASK,))
+  assert all(set(names)=={"browser_qa_page","browser_qa_record"} for i,names in enumerate(requests) if i not in (ASK,RESUME))
   print("ACTUAL PI NESTED TOOL TEST PASS")
  finally:
   p.terminate();p.wait(timeout=10);print(p.stderr.read()[:2000])

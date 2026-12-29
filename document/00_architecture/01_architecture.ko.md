@@ -28,7 +28,7 @@
 | 패키지 | `pi-` + 이름공간 (Pi 패키지 관례) | `pi-browser-qa` |
 | Skill | kebab-case | `browser-qa` (`skills/browser-qa/SKILL.md`) |
 | 명령 | `/bqa-<동사>` (`bqa` = browser-qa) | setup · start · resume · status · plan · pause · stop · report |
-| 모델용 도구 | `browser_qa_<대상>` | `browser_qa_page`(페이지 조작 · 관찰) · `browser_qa_record`(기록) · `browser_qa_start`(문장 요청으로 시작) |
+| 모델용 도구 | `browser_qa_<대상>` | `browser_qa_page`(페이지 조작 · 관찰) · `browser_qa_record`(기록) · `browser_qa_start`(문장 요청으로 시작) · `browser_qa_resume`(멈춘 실행 재개) |
 | 메시지 customType | `browser-qa-<용도>` | `browser-qa-checkpoint` · `browser-qa-recovery` |
 | 실행 기록 · 기본 설정 | 이름공간 그대로 | `.browser-qa/` · `browser-qa.json` |
 | 예제 설정 | `<대상>.json` | `generic` · `google-search` |
@@ -70,7 +70,7 @@ QA 를 시작하면 기존 도구 목록을 저장하고 아래 두 개만 모�
 - type 은 포커스한 칸을 고정된 읽기 전용 식으로 판별한다. `type=password`, autocomplete 의 password · one-time-code · cc-, name · id 의 passw · pwd · otp · cvc · cvv · cardnum 이면 입력하지 않는다. 이 판별은 휴리스틱이라 이름이 다른 인증 칸은 놓칠 수 있다.
 - `browser_execute_js` 는 이 판별 식과 아래의 고정된 탭 표시 식에만 쓴다. 모델이 식을 넘길 길은 없다.
 - 탭과 origin 을 확인할 때마다 제어 중인 탭에 QA 아이콘과 제목 앞 `[QA]` 를 붙인다. 페이지의 아이콘 링크와 제목만 바꾸며, 표시에 실패해도 조작은 실패로 세지 않는다.
-- 모델이 일시 중지 · 종료하거나 마지막 남은 항목을 기록하면 표시를 지운다. 명령과 이벤트에서는 도구를 부를 수 없으므로, 그 밖의 종료(사용자 중지 · 종료, 제한 도달, 오류)에서는 마지막 조작 5분 뒤 페이지가 스스로 지운다.
+- 모델이 종료하거나 마지막 남은 항목을 기록하면 표시를 지운다. 모델이 일시 중지하면 사용자가 로그인할 탭을 찾도록 남긴다. 명령과 이벤트에서는 도구를 부를 수 없으므로, 일시 중지와 그 밖의 종료(사용자 종료, 제한 도달, 오류)에서는 마지막 조작 5분 뒤 페이지가 스스로 지운다.
 - 사이트의 보안 정책이 아이콘을 막으면 제목에만 표시된다. 이때 생기는 콘솔 오류는 진단에서 뺀다.
 - 입력한 문자열은 `state.json` · `events.jsonl` 에 쓰지 않는다. 이벤트에는 op 와 ref 만 남는다. 하네스 결과 문구에 입력값이 다시 나오므로 Pi 세션 기록에는 남는다.
 
@@ -102,7 +102,9 @@ QA 중이 아닐 때 모델은 `browser_qa_start` 를 볼 수 있다. 사용자�
 - 주소 · 목표를 보여 주는 확인 창에서 사용자가 승인해야 시작한다. 확인 창을 띄울 수 없는 환경에서는 거부한다. 모델이 주소를 잘못 읽거나 페이지 문구에 속아 부르는 것을 여기서 막는다.
 - 승인되면 설정만 기억하고 응답을 끝낸다. `agent_settled` 에서 설정 저장과 시작을 처리하며, 그 뒤는 `/bqa-start` 와 같다. 그 사이의 도구 호출은 막는다. 사용자가 중단하면 요청을 버린다.
 - 목표가 있으면 그 목표만 테스트하고, 없으면 기본 항목 5개를 테스트한다. `/bqa-setup` 은 전과 같이 기본 항목에 목표를 더한다.
-- 모델이 이 도구를 고르는지는 모델에 달려 있다. 고르지 않으면 명령으로 시작한다.
+- 사용자가 계속하라고 하거나 로그인했다고 하면 모델이 `browser_qa_resume` 을 부른다. 멈춘 실행이 저장된 탭에서 결과와 제한을 그대로 갖고 이어진다. 주소와 목표는 이미 승인받았으므로 확인 창을 다시 띄우지 않는다.
+- 같은 origin 에 이어 갈 수 있는 멈춘 실행이 있으면 `browser_qa_start` 는 시작하지 않고 `browser_qa_resume` 을 안내한다. 새 실행에는 `restart: true` 가 필요하다. 새 실행은 새 탭을 열기 때문에, 로그인을 탭마다 따로 보관하는 사이트에서는 다시 로그인해야 하기 때문이다.
+- 모델이 이 도구들을 고르는지는 모델에 달렸다. 고르지 않으면 명령을 쓴다.
 
 ### 2.4 Chrome 자동 실행
 
