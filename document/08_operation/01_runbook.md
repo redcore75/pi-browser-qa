@@ -3,7 +3,7 @@
 English | [한국어](01_runbook.ko.md)
 
 - Type · Project
-- Status · Draft (not verified on real Ubuntu, macOS, or Windows environments) · Last updated 2026-12-29
+- Status · Draft (macOS and a full run inside Pi are not verified) · Last updated 2026-12-29
 - Audience · Anyone running web QA on Ubuntu 24.04, macOS, or Windows
 
 ## 1. Installation
@@ -16,7 +16,7 @@ You need Pi 1.12.0, Node 22 or later, Chrome, a graphical session, and a model c
 | Windows (native) | PowerShell | The install commands are the same. Where blocks differ, use the PowerShell one. For the Git Bash setup Pi uses, follow `docs/windows.md` in the Pi documentation |
 | Windows (WSL) | bash inside WSL | Follow the Linux steps inside WSL. Chrome on Windows is used ([§2.4](#24-windows-wsl)) |
 
-This package and the harness have not yet been confirmed to work on any operating system. The harness's own documentation also says it was measured only on Linux (X11).
+The Chrome connection was checked with a real browser on Windows, WSL, and Linux; macOS and a full QA run are not yet confirmed. The harness's own documentation also says it was measured only on Linux (X11).
 
 | Method | When to use it | Updating |
 |---|---|---|
@@ -104,11 +104,11 @@ To remove it, run `pi remove ./pi-browser-qa` from the same location.
 
 ## 2. Connecting Chrome
 
-You usually do not need to launch Chrome or set up debugging yourself. If there is no Chrome to connect to, `/bqa-start` launches one with a dedicated test profile (`~/.chrome-pi-test`), and uses Edge or Chromium if Chrome is not installed. If port 9222 is in use, it picks a free port. On WSL it launches Chrome on Windows. Use the steps below if the automatic launch fails or if you want to sign in beforehand. On a server reached over SSH, Pi needs the `DISPLAY` of an X session on that server ([§2.1](#21-linux)).
+You usually do not need to launch Chrome or set up debugging yourself. If there is no Chrome to connect to, `/bqa-start` launches one with a dedicated test profile (`~/.chrome-pi-test`), and uses Edge or Chromium if Chrome is not installed. Chrome picks a free port, so port 9222 does not matter. **Run `/bqa-doctor` first on a new computer**: it checks each step and says which one failed. On WSL it launches Chrome on Windows. Use the steps below if the automatic launch fails or if you want to sign in beforehand. On a server reached over SSH, Pi needs the `DISPLAY` of an X session on that server ([§2.1](#21-linux)).
 
 On every operating system, use a test-only data directory separate from your existing profile, and open the debugging port only on `127.0.0.1`. Since version 136, Chrome ignores remote debugging options on the default profile, so `--user-data-dir` is required. The CDP port gives control of the browser and its signed-in sessions, so never expose it to an external network.
 
-The connection check is the same on all three: `http://127.0.0.1:9222/json/version` returns JSON containing `webSocketDebuggerUrl`.
+When you launch Chrome yourself, use the same test profile and port 0 as below; QA finds it by the profile. The check is the same everywhere: `/bqa-doctor` shows `[ok]` for every step.
 
 ### 2.1 Linux
 
@@ -116,9 +116,8 @@ Launching from a desktop terminal is the most reliable.
 
 ```bash
 google-chrome --remote-debugging-address=127.0.0.1 \
-  --remote-debugging-port=9222 \
+  --remote-debugging-port=0 \
   --user-data-dir="$HOME/.chrome-pi-test" --no-first-run > "$HOME/chrome-pi.log" 2>&1 &
-curl -fsS http://127.0.0.1:9222/json/version
 ```
 
 If you must launch over SSH, first load the environment of your own signed-in GNOME session. Do not access another user's session or the GDM login screen.
@@ -143,9 +142,8 @@ These steps assume Chrome is in `/Applications`. `open -n` starts an instance se
 
 ```bash
 open -na "Google Chrome" --args --remote-debugging-address=127.0.0.1 \
-  --remote-debugging-port=9222 \
+  --remote-debugging-port=0 \
   --user-data-dir="$HOME/.chrome-pi-test" --no-first-run
-curl -fsS http://127.0.0.1:9222/json/version
 ```
 
 If there is no response, check whether a Chrome is already running with the same data directory. Close only that window and launch again.
@@ -156,9 +154,8 @@ Launch from PowerShell. If Chrome was installed for your user only, the path is 
 
 ```powershell
 & "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" `
-  --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 `
+  --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 `
   --user-data-dir="$env:USERPROFILE\.chrome-pi-test" --no-first-run
-Invoke-RestMethod http://127.0.0.1:9222/json/version
 ```
 
 If Windows Firewall asks, do not allow external network access. The port is open only on `127.0.0.1`, so connections from the same PC work without it.
@@ -179,12 +176,8 @@ Use a separate working directory for each target. Name the working directory `br
 mkdir -p ~/workspace/browser-qa-runs/google-search
 cd ~/workspace/browser-qa-runs/google-search
 cp ~/.pi/agent/git/github.com/redcore75/pi-browser-qa/examples/google-search.json browser-qa.json
-# choose the target if several Chromes are running
-export BU_CDP_WS="$(curl -fsS http://127.0.0.1:9222/json/version | python3 -c 'import sys,json; print(json.load(sys.stdin)["webSocketDebuggerUrl"])')"
 pi --browser-namespace browser-qa-google-search
 ```
-
-On macOS, `python3` requires the Xcode Command Line Tools. If only one Chrome is running, you can omit the `BU_CDP_WS` line.
 
 Windows PowerShell:
 
@@ -192,8 +185,6 @@ Windows PowerShell:
 New-Item -ItemType Directory -Force "$HOME\workspace\browser-qa-runs\google-search" | Out-Null
 Set-Location "$HOME\workspace\browser-qa-runs\google-search"
 Copy-Item "$HOME\.pi\agent\git\github.com\redcore75\pi-browser-qa\examples\google-search.json" browser-qa.json
-# choose the target if several Chromes are running
-$env:BU_CDP_WS = (Invoke-RestMethod http://127.0.0.1:9222/json/version).webSocketDebuggerUrl
 pi --browser-namespace browser-qa-google-search
 ```
 
@@ -257,6 +248,7 @@ In Windows PowerShell, run `$env:BROWSER_QA_LANG = "ko"` first, then start Pi.
 |---|---|
 | `/bqa-setup [JSON path or URL]` | Create a new run |
 | `/bqa-plan` | List the test items |
+| `/bqa-doctor` | Check that the test Chrome and the harness work on this computer |
 | `/bqa-start` | Confirm, then run what `/bqa-setup` prepared. Launches Chrome if none is available |
 | `/bqa-start <URL> [what to test]` | Set up and start in one line. Each line of the request is one goal (up to 12, 200 characters each); with only a URL, the basic items are tested |
 | `/bqa-status` | Show the checkpoint |
@@ -304,7 +296,7 @@ Windows PowerShell:
 ```powershell
 Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
   Where-Object CommandLine -Like '*pi-browser-harness*daemon*main.ts*' |
-  ForEach-Object { Stop-Process -Id $_.ProcessId }
+  ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
 ```
 
 ## 7. Models

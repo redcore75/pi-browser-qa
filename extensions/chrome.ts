@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process'
 import { access, constants, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { connect } from 'node:net'
 import { homedir } from 'node:os'
 import { join, posix, win32 } from 'node:path'
 import { t } from './lang.ts'
@@ -11,8 +10,6 @@ export interface ChromeDeps {
   env: Env
   home: string
   isReady: (port: number) => Promise<boolean>
-  /** 응답과 상관없이 포트를 누군가 쓰고 있는지 */
-  isTaken: (port: number) => Promise<boolean>
   /** 빈 포트로 띄워 둔 테스트용 Chrome 이 응답하는지 */
   testChrome: () => Promise<boolean>
   /** WSL 에서 Windows 의 Chrome 을 찾거나 띄운다. */
@@ -24,8 +21,7 @@ export interface ChromeDeps {
   sleep: (ms: number) => Promise<void>
   now: () => number
 }
-const PORT = 9222
-const WAIT_MS = 15000
+const WAIT_MS = 30000
 
 export interface Browser {
   exe: string
@@ -70,16 +66,12 @@ export function browsers(platform: string, env: Env, home: string): Browser[] {
   ]
 }
 
-/** 하네스가 찾아보는 포트. 9222 가 먼저다. */
-const ports = (env: Env) => [
-  ...new Set([
-    PORT,
-    ...(env.BU_CDP_PORTS ?? '')
-      .split(',')
-      .map((p) => Number(p.trim()))
-      .filter((p) => Number.isInteger(p) && p > 0 && p < 65536),
-  ]),
-]
+/** 사용자가 BU_CDP_PORTS 로 직접 지정한 포트. 9222 에 떠 있다는 이유만으로는 쓰지 않는다. */
+const ports = (env: Env) =>
+  (env.BU_CDP_PORTS ?? '')
+    .split(',')
+    .map((p) => Number(p.trim()))
+    .filter((p) => Number.isInteger(p) && p > 0 && p < 65536)
 export const isWsl = (platform: string = process.platform, env: Env = process.env): boolean =>
   platform === 'linux' && !!(env.WSL_DISTRO_NAME || env.WSL_INTEROP)
 /** /json/version 의 답에서 쓸 주소. WSL 에서는 Windows 의 브라우저만 쓰고, WSL 안에 떠 있는 것은 쓰지 않는다. */
@@ -115,7 +107,7 @@ async function runningTest(): Promise<{ dir: string; url: string } | undefined> 
     if (url) return { dir, url }
   }
 }
-/** 하네스의 데몬이 봐야 할 데이터 디렉터리. 9222 에 뜬 Chrome 은 파일을 남기지 않으므로 기본값을 준다. */
+/** 하네스의 데몬이 봐야 할 데이터 디렉터리. 사용자가 지정한 포트의 Chrome 은 파일을 남기지 않으므로 기본값을 준다. */
 export const testDir = async (): Promise<string> => (await runningTest())?.dir ?? testDirs()[0]
 /** 지금 연결할 수 있는 Chrome 의 주소. 사용자가 지정한 주소가 있으면 그것이다. */
 export async function chromeUrl(env: Env = process.env): Promise<string | undefined> {
@@ -150,18 +142,6 @@ export async function quietProfile(dir: string): Promise<void> {
   await rename(file + '.browser-qa', file)
 }
 
-export const portTaken = (port: number): Promise<boolean> =>
-  new Promise((done) => {
-    const s = connect({ host: '127.0.0.1', port })
-    const end = (taken: boolean) => {
-      s.destroy()
-      done(taken)
-    }
-    s.setTimeout(1500, () => end(false))
-    s.once('connect', () => end(true))
-    s.once('error', () => end(false))
-  })
-
 /** Pi 가 끝나도 Chrome 은 남도록 분리해서 띄운다. */
 export const launchDetached = (exe: string, args: string[]): Promise<void> =>
   new Promise((done, fail) => {
@@ -176,7 +156,6 @@ const system = (): ChromeDeps => ({
   env: process.env,
   home: homedir(),
   isReady: async (port) => !!(await wsUrlAt(port)),
-  isTaken: portTaken,
   testChrome: async () => !!(await runningTest()),
   // wsl.ts 가 이 파일을 쓰므로 필요할 때 읽는다.
   wsl: async () => (await import('./wsl.ts')).wslChrome(),
@@ -193,7 +172,8 @@ const system = (): ChromeDeps => ({
 
 /**
  * 연결할 Chrome 이 없을 때만 테스트 전용 프로필로 띄우고, 디버깅 포트가 응답할 때까지 기다린다.
- * 9222 를 다른 프로그램이 쓰고 있으면 Chrome 이 빈 포트를 고르게 한다.
+ * 모든 운영체제에서 Chrome 이 빈 포트를 고르고, 그 Chrome 이 적은 주소로만 연결한다.
+ * 정해진 포트를 쓰면 다른 프로그램과 부딪히거나 엉뚱한 Chrome 에 연결될 수 있다.
  */
 export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing' | 'launched'> {
   // 사용자가 연결 대상을 직접 지정했으면 하네스에 맡긴다.
@@ -203,14 +183,6 @@ export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing'
 
   // WSL 안에 화면이 있어도 Linux 브라우저를 띄우지 않는다.
   if (isWsl(d.platform, d.env)) return d.wsl()
-  const taken = await d.isTaken(PORT)
-  if (taken) {
-    // 막 뜨는 중인 Chrome 일 수 있어 잠시 기다린다.
-    for (let i = 0; i < 6; i++) {
-      await d.sleep(500)
-      if (await d.isReady(PORT)) return 'existing'
-    }
-  }
   if (d.platform === 'linux' && !d.env.DISPLAY && !d.env.WAYLAND_DISPLAY)
     throw Error(
       t(
@@ -236,7 +208,7 @@ export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing'
   try {
     await d.launch(found.exe, [
       '--remote-debugging-address=127.0.0.1',
-      '--remote-debugging-port=' + (taken ? 0 : PORT),
+      '--remote-debugging-port=0',
       '--user-data-dir=' + found.dir,
       '--no-first-run',
       'about:blank',
@@ -247,7 +219,7 @@ export async function ensureChrome(d: ChromeDeps = system()): Promise<'existing'
   const until = d.now() + WAIT_MS
   while (d.now() < until) {
     await d.sleep(300)
-    if (taken ? await d.testChrome() : await d.isReady(PORT)) return 'launched'
+    if (await d.testChrome()) return 'launched'
   }
   throw Error(
     t(

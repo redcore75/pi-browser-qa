@@ -14,6 +14,7 @@
 | `extensions/index.ts` | Pi 명령 `/bqa-*`, 이벤트 처리, 모델용 도구 3개 |
 | `extensions/chrome.ts` | 테스트 전용 Chrome(없으면 Edge · Chromium) 찾기 · 자동 실행. Pi 에 의존하지 않는다 |
 | `extensions/dialogs.ts` | 제어 중인 탭에서 사이트의 alert · confirm · prompt · 페이지 나가기 창에 답한다. Pi 에 의존하지 않는다 |
+| `extensions/doctor.ts` | `/bqa-doctor` 의 단계별 환경 확인. Pi 에 의존하지 않는다 |
 | `extensions/tabs.ts` | 이전 실행이 쓰던 탭을 닫는다. Pi 에 의존하지 않는다 |
 | `extensions/wsl.ts` | WSL 에서 Windows 의 Chrome 을 띄우고 연결을 중계한다. Pi 에 의존하지 않는다 |
 | `extensions/harness.ts` | 하네스 데몬이 테스트용 Chrome 만 보도록 띄우고, 저장된 브라우저 프로필 없이 연결. Pi 에 의존하지 않는다 |
@@ -31,7 +32,7 @@
 |---|---|---|
 | 패키지 | `pi-` + 이름공간 (Pi 패키지 관례) | `pi-browser-qa` |
 | Skill | kebab-case | `browser-qa` (`skills/browser-qa/SKILL.md`) |
-| 명령 | `/bqa-<동사>` (`bqa` = browser-qa) | setup · start · resume · status · plan · pause · stop · report |
+| 명령 | `/bqa-<동사>` (`bqa` = browser-qa) | setup · start · resume · status · plan · pause · stop · report · doctor |
 | 모델용 도구 | `browser_qa_<대상>` | `browser_qa_page`(페이지 조작 · 관찰) · `browser_qa_record`(기록) · `browser_qa_start`(문장 요청으로 시작) · `browser_qa_resume`(멈춘 실행 재개) |
 | 메시지 customType | `browser-qa-<용도>` | `browser-qa-checkpoint` · `browser-qa-recovery` |
 | 실행 기록 · 기본 설정 | 이름공간 그대로 | `.browser-qa/` · `browser-qa.json` |
@@ -114,9 +115,10 @@ QA 중이 아닐 때 모델은 `browser_qa_start` 를 볼 수 있다. 사용자�
 
 ### 2.4 Chrome 자동 실행
 
-- QA 시작은 사용자 확인 뒤 떠 있는 Chrome 을 이 순서로 찾는다: 빈 포트로 띄운 테스트용 Chrome(테스트용 프로필의 `DevToolsActivePort`. 파일을 쓴 Chrome 이 답할 때만), 그다음 `127.0.0.1:9222` 와 `BU_CDP_PORTS` 의 `/json/version`. 응답이 없으면 테스트용 프로필로 브라우저를 띄워 최대 15초 기다린다. 실패하면 실행은 ready 로 남는다.
+- 모든 운영체제가 같은 방식을 쓴다. QA 시작은 사용자 확인 뒤 이미 떠 있는 테스트용 Chrome 을 찾는다. 그 Chrome 이 테스트용 프로필의 `DevToolsActivePort` 에 직접 적은 주소를 쓰고, 파일을 쓴 Chrome 이 답할 때만 인정한다. 없으면 테스트용 프로필과 포트 0 으로 브라우저를 띄워 빈 포트를 고르게 하고 최대 30초 기다린다. 실패하면 실행은 ready 로 남는다.
 - 설치된 것 중 먼저 나오는 것을 쓴다: Chrome(`~/.chrome-pi-test`), Edge(`~/.edge-pi-test`), Chromium(`~/.chromium-pi-test`. snap 패키지는 숨은 폴더에 쓸 수 없어 `~/snap/chromium/common/pi-test`).
-- 9222 포트가 비어 있으면 그것을 쓴다. 누군가 쓰고 있는데 `/json/version` 에 답하지 않고(`chrome://inspect` 로 켠 원격 디버깅이 이렇게 동작한다) 3초쯤 기다려도 그대로면, 포트 0 으로 띄워 Chrome 이 빈 포트를 고르게 한다. 사용자가 포트를 비울 필요가 없다.
+- 9222 포트에서 답한다는 이유만으로는 쓰지 않는다. 평소 쓰는 Chrome 이나 다른 도구의 것일 수 있다. 다른 Chrome 을 쓰려면 `BU_CDP_WS` 나 `BU_CDP_PORTS` 로 지정한다.
+- `/bqa-doctor` 는 사이트에 접속하지 않고 전체 경로를 확인한다: 테스트용 Chrome, 디버깅 연결, 하네스 데몬, 데몬이 테스트용 Chrome 에 있는지, 내장 페이지에서의 클릭. 처음 실패한 단계를 알려 주고 Chrome 은 열어 둔다.
 - WSL 에서는 항상 Windows 의 Chrome 을 Windows 쪽 테스트용 프로필과 빈 포트로 띄워 쓴다. WSL 안의 브라우저는 9222 포트에서 답하더라도 띄우지도 쓰지도 않는다. WSL 의 기본 NAT 망에서는 Windows 의 `127.0.0.1` 에 닿지 못하므로, 확장이 WSL 의 루프백 포트에서 받은 연결을 PowerShell 프로세스를 거쳐 Windows 로 넘긴다. 관리자 권한 · 포트 전달 · 방화벽 변경이 필요 없다. 중계 주소는 데몬이 찾도록 WSL 의 `~/.chrome-pi-test/DevToolsActivePort` 에 적는다. 중계는 Pi 와 함께 끝나고, 다음 시작이나 재개 때 다시 만든다.
 - WSL 에서 모델이 QA 밖에서 `browser_setup` 을 불러도 먼저 같은 준비를 한다. 그러지 않으면 하네스가 브라우저를 찾지 못하고, 모델이 셸로 해결하려 들 수 있다. Windows 의 Chrome 을 쓸 수 없으면 이유를 알리고 호출을 막는다.
 - Linux 에 화면(`DISPLAY`)이 없으면 띄우지 않는다.

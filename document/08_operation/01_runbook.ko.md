@@ -3,7 +3,7 @@
 [English](01_runbook.md) | 한국어
 
 - 구분 · 프로젝트
-- 상태 · 초안 (실제 Ubuntu · macOS · Windows 환경 미검증) · 최종 갱신 2026-12-29
+- 상태 · 초안 (macOS 와 Pi 안에서의 전체 실행 미검증) · 최종 갱신 2026-12-29
 - 대상 · Ubuntu 24.04 · macOS · Windows 에서 웹 QA 를 실행하는 사람
 
 ## 1. 설치
@@ -16,7 +16,7 @@
 | Windows (네이티브) | PowerShell | 설치 명령은 같다. 블록이 나뉜 곳은 PowerShell 쪽을 쓴다. Pi 가 쓰는 Git Bash 설정은 Pi 문서 `docs/windows.md` 를 따른다 |
 | Windows (WSL) | WSL 안의 bash | Linux 절차를 WSL 안에서 따른다. Chrome 은 Windows 의 것을 쓴다([§2.4](#24-windows-wsl)) |
 
-이 패키지와 하네스의 실제 동작은 어느 운영체제에서도 아직 확인하지 않았다. 하네스 문서도 Linux(X11) 에서만 측정했다고 적고 있다.
+Chrome 연결은 Windows · WSL · Linux 의 실제 Chrome 으로 확인했고, macOS 와 전체 QA 실행은 아직 확인하지 않았다. 하네스 문서도 Linux(X11) 에서만 측정했다고 적고 있다.
 
 | 방법 | 알맞은 때 | 갱신 |
 |---|---|---|
@@ -104,11 +104,11 @@ pi install ./pi-browser-qa
 
 ## 2. Chrome 연결
 
-보통은 Chrome 을 직접 띄우거나 디버깅을 설정할 필요가 없다. `/bqa-start` 가 연결할 Chrome 이 없으면 테스트 전용 프로필(`~/.chrome-pi-test`)로 띄우고, Chrome 이 없으면 Edge 나 Chromium 을 쓴다. 9222 포트를 이미 쓰고 있으면 빈 포트를 고른다. WSL 에서는 Windows 의 Chrome 을 띄운다. 자동 실행이 실패하거나 로그인을 미리 해 둘 때 아래 절차로 직접 띄운다. SSH 로 접속한 서버에서는 그 서버 X 세션의 `DISPLAY` 가 Pi 에 있어야 한다([§2.1](#21-linux)).
+보통은 Chrome 을 직접 띄우거나 디버깅을 설정할 필요가 없다. `/bqa-start` 가 연결할 Chrome 이 없으면 테스트 전용 프로필(`~/.chrome-pi-test`)로 띄우고, Chrome 이 없으면 Edge 나 Chromium 을 쓴다. Chrome 이 빈 포트를 고르므로 9222 포트는 상관없다. **새 컴퓨터에서는 `/bqa-doctor` 를 먼저 실행한다.** 단계별로 확인하고 어디서 막혔는지 알려 준다. WSL 에서는 Windows 의 Chrome 을 띄운다. 자동 실행이 실패하거나 로그인을 미리 해 둘 때 아래 절차로 직접 띄운다. SSH 로 접속한 서버에서는 그 서버 X 세션의 `DISPLAY` 가 Pi 에 있어야 한다([§2.1](#21-linux)).
 
 어느 운영체제든 기존 프로필과 분리한 테스트 전용 데이터 디렉터리로, 디버깅 포트를 `127.0.0.1` 에만 열어 띄운다. Chrome 136 이후는 기본 프로필에서 원격 디버깅 옵션을 무시하므로 `--user-data-dir` 를 따로 줘야 한다. CDP 포트로 브라우저와 로그인 세션을 제어할 수 있으므로 외부 네트워크에 공개하지 않는다.
 
-연결 확인 기준은 셋 다 같다: `http://127.0.0.1:9222/json/version` 이 `webSocketDebuggerUrl` 을 담은 JSON 을 돌려준다.
+직접 띄울 때도 아래처럼 같은 테스트용 프로필과 포트 0 을 쓴다. QA 는 프로필로 그 Chrome 을 찾는다. 확인 방법은 어디서나 같다: `/bqa-doctor` 의 모든 단계가 `[ok]` 로 나온다.
 
 ### 2.1 Linux
 
@@ -116,9 +116,8 @@ pi install ./pi-browser-qa
 
 ```bash
 google-chrome --remote-debugging-address=127.0.0.1 \
-  --remote-debugging-port=9222 \
+  --remote-debugging-port=0 \
   --user-data-dir="$HOME/.chrome-pi-test" --no-first-run > "$HOME/chrome-pi.log" 2>&1 &
-curl -fsS http://127.0.0.1:9222/json/version
 ```
 
 SSH 에서 띄워야 하면 로그인된 자신의 GNOME 세션 환경을 먼저 가져온다. 다른 사용자 세션이나 GDM 로그인 화면에는 접근하지 않는다.
@@ -143,9 +142,8 @@ xrandr --query
 
 ```bash
 open -na "Google Chrome" --args --remote-debugging-address=127.0.0.1 \
-  --remote-debugging-port=9222 \
+  --remote-debugging-port=0 \
   --user-data-dir="$HOME/.chrome-pi-test" --no-first-run
-curl -fsS http://127.0.0.1:9222/json/version
 ```
 
 응답이 없으면 같은 데이터 디렉터리로 떠 있는 Chrome 이 있는지 확인하고, 그 창만 닫은 뒤 다시 띄운다.
@@ -156,9 +154,8 @@ PowerShell 에서 띄운다. 사용자 단위로 설치했다면 경로가 `$env
 
 ```powershell
 & "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" `
-  --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 `
+  --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 `
   --user-data-dir="$env:USERPROFILE\.chrome-pi-test" --no-first-run
-Invoke-RestMethod http://127.0.0.1:9222/json/version
 ```
 
 Windows 방화벽이 허용을 물으면 외부 네트워크 허용은 하지 않는다. 포트는 `127.0.0.1` 에만 열려 있어 허용 없이도 같은 PC 에서 연결된다.
@@ -179,12 +176,8 @@ Pi 를 WSL 안에서 돌린다. `/bqa-start` 가 Windows 의 Chrome 을 테스�
 mkdir -p ~/workspace/browser-qa-runs/google-search
 cd ~/workspace/browser-qa-runs/google-search
 cp ~/.pi/agent/git/github.com/redcore75/pi-browser-qa/examples/google-search.json browser-qa.json
-# Chrome 이 여러 개면 연결 대상을 지정한다
-export BU_CDP_WS="$(curl -fsS http://127.0.0.1:9222/json/version | python3 -c 'import sys,json; print(json.load(sys.stdin)["webSocketDebuggerUrl"])')"
 pi --browser-namespace browser-qa-google-search
 ```
-
-macOS 의 `python3` 는 Xcode Command Line Tools 가 있어야 동작한다. Chrome 을 하나만 띄웠다면 `BU_CDP_WS` 줄은 생략해도 된다.
 
 Windows PowerShell:
 
@@ -192,8 +185,6 @@ Windows PowerShell:
 New-Item -ItemType Directory -Force "$HOME\workspace\browser-qa-runs\google-search" | Out-Null
 Set-Location "$HOME\workspace\browser-qa-runs\google-search"
 Copy-Item "$HOME\.pi\agent\git\github.com\redcore75\pi-browser-qa\examples\google-search.json" browser-qa.json
-# Chrome 이 여러 개면 연결 대상을 지정한다
-$env:BU_CDP_WS = (Invoke-RestMethod http://127.0.0.1:9222/json/version).webSocketDebuggerUrl
 pi --browser-namespace browser-qa-google-search
 ```
 
@@ -257,6 +248,7 @@ Windows PowerShell 에서는 `$env:BROWSER_QA_LANG = "ko"` 를 먼저 실행하�
 |---|---|
 | `/bqa-setup [JSON 경로 또는 URL]` | 새 실행 생성 |
 | `/bqa-plan` | 테스트 항목 조회 |
+| `/bqa-doctor` | 이 컴퓨터에서 테스트용 Chrome 과 하네스가 되는지 확인 |
 | `/bqa-start` | `/bqa-setup` 으로 준비한 것을 확인 후 실행. Chrome 이 없으면 띄운다 |
 | `/bqa-start <URL> [테스트할 내용]` | 한 줄로 준비하고 시작. 내용은 줄마다 목표 하나(최대 12개, 각 200자). 주소만 쓰면 기본 항목을 테스트 |
 | `/bqa-status` | 체크포인트 조회 |
@@ -304,7 +296,7 @@ Windows PowerShell:
 ```powershell
 Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
   Where-Object CommandLine -Like '*pi-browser-harness*daemon*main.ts*' |
-  ForEach-Object { Stop-Process -Id $_.ProcessId }
+  ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
 ```
 
 ## 7. 모델

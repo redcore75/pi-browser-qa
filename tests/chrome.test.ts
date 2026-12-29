@@ -2,18 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs'
 import { createServer as createHttp } from 'node:http'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import {
-  browsers,
-  ensureChrome,
-  portTaken,
-  profileUrl,
-  quietProfile,
-  usableUrl,
-  type ChromeDeps,
-} from '../extensions/chrome.ts'
+import { browsers, ensureChrome, profileUrl, quietProfile, usableUrl, type ChromeDeps } from '../extensions/chrome.ts'
 
 function fake(over: Partial<ChromeDeps> = {}) {
   const launched: { exe: string; args: string[] }[] = []
@@ -22,9 +13,8 @@ function fake(over: Partial<ChromeDeps> = {}) {
     platform: 'darwin',
     env: {},
     home: '/home/qa',
-    isReady: async () => launched.length > 0,
-    isTaken: async () => false,
-    testChrome: async () => false,
+    isReady: async () => false,
+    testChrome: async () => launched.length > 0,
     wsl: async () => assert.fail('not on WSL'),
     isExecutable: async () => true,
     quiet: async () => {},
@@ -62,7 +52,7 @@ test('browsers cover macOS, Linux and Windows, Chrome first, each with its own t
   assert.ok(windows.some((b) => b.exe === 'C:\\P\\Microsoft\\Edge\\Application\\msedge.exe'))
 })
 test('a reachable Chrome is reused', async () => {
-  const f = fake({ isReady: async () => true })
+  const f = fake({ testChrome: async () => true })
   assert.equal(await ensureChrome(f.deps), 'existing')
   assert.equal(f.launched.length, 0)
 })
@@ -81,7 +71,7 @@ test('a closed Chrome is launched once with the test profile, on loopback only',
   assert.equal(await ensureChrome(f.deps), 'launched')
   assert.equal(f.launched.length, 1)
   assert.ok(f.launched[0].args.includes('--remote-debugging-address=127.0.0.1'))
-  assert.ok(f.launched[0].args.includes('--remote-debugging-port=9222'))
+  assert.ok(f.launched[0].args.includes('--remote-debugging-port=0'))
   assert.ok(f.launched[0].args.includes('--user-data-dir=' + '/home/qa/.chrome-pi-test'))
 })
 test('missing Chrome, missing display and no answer are reported', async () => {
@@ -90,7 +80,7 @@ test('missing Chrome, missing display and no answer are reported', async () => {
   const headless = fake({ platform: 'linux', env: { PATH: '/usr/bin' } })
   await assert.rejects(ensureChrome(headless.deps), /DISPLAY/)
   assert.equal(headless.launched.length, 0)
-  const silent = fake({ isReady: async () => false })
+  const silent = fake({ testChrome: async () => false })
   await assert.rejects(ensureChrome(silent.deps), /does not respond/)
   assert.equal(silent.launched.length, 1)
 })
@@ -106,7 +96,10 @@ test('the test profile is set not to show password popups before Chrome is launc
   await ensureChrome(f.deps)
   assert.deepEqual(order, ['quiet ' + '/home/qa/.chrome-pi-test', 'launch'])
 
-  const running = fake({ isReady: async () => true, quiet: async () => assert.fail('a running Chrome is not touched') })
+  const running = fake({
+    testChrome: async () => true,
+    quiet: async () => assert.fail('a running Chrome is not touched'),
+  })
   assert.equal(await ensureChrome(running.deps), 'existing')
   const broken = fake({
     quiet: async () => {
@@ -138,17 +131,11 @@ test('popup settings are merged into the profile; a file that cannot be read is 
   }
 })
 
-test('when port 9222 is held, Chrome picks a free port instead of asking the user to clear it', async () => {
-  const f = fake({ isReady: async () => false, isTaken: async () => true })
-  f.deps.testChrome = async () => f.launched.length > 0
+test('a Chrome that merely answers on port 9222 is never used; only ports the user names are', async () => {
+  const asked: number[] = []
+  const f = fake({ isReady: async (port) => (asked.push(port), true) })
   assert.equal(await ensureChrome(f.deps), 'launched')
-  assert.ok(f.launched[0].args.includes('--remote-debugging-port=0'))
-  assert.ok(f.launched[0].args.includes('--remote-debugging-address=127.0.0.1'))
-})
-test('a test Chrome already open on a free port is reused', async () => {
-  const f = fake({ testChrome: async () => true, isTaken: async () => true, isReady: async () => false })
-  assert.equal(await ensureChrome(f.deps), 'existing')
-  assert.equal(f.launched.length, 0)
+  assert.deepEqual(asked, [])
 })
 test('the next browser and its own profile are used when Chrome is not installed', async () => {
   const f = fake({ isExecutable: async (path) => path.includes('Edge') })
@@ -159,11 +146,11 @@ test('WSL uses Chrome on Windows, never a Linux browser', async () => {
   const env = { PATH: '/usr/bin', DISPLAY: ':0', WSL_DISTRO_NAME: 'Ubuntu' }
   let asked = 0
   const wsl = async () => (asked++, 'launched' as const)
-  const f = fake({ platform: 'linux', env, wsl, isReady: async () => false })
+  const f = fake({ platform: 'linux', env, wsl })
   assert.equal(await ensureChrome(f.deps), 'launched')
   assert.equal(asked, 1)
   assert.equal(f.launched.length, 0)
-  const open = fake({ platform: 'linux', env, wsl, isReady: async () => true })
+  const open = fake({ platform: 'linux', env, wsl, testChrome: async () => true })
   assert.equal(await ensureChrome(open.deps), 'existing')
   assert.equal(asked, 1)
 })
@@ -197,19 +184,4 @@ test('the port file counts only while the Chrome that wrote it is the one answer
     await new Promise((done) => server.close(done))
     rmSync(dir, { recursive: true, force: true })
   }
-})
-test('a Chrome that is still starting is waited for, not reported as a held port', async () => {
-  let asked = 0
-  const f = fake({ isReady: async () => ++asked > 2, isTaken: async () => true })
-  assert.equal(await ensureChrome(f.deps), 'existing')
-  assert.equal(f.launched.length, 0)
-})
-test('a held port is seen even if it does not speak HTTP', async () => {
-  const server = createServer(() => {})
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
-  const { port } = server.address() as { port: number }
-  const taken = await portTaken(port)
-  await new Promise((done) => server.close(done))
-  assert.equal(taken, true)
-  assert.equal(await portTaken(port), false)
 })

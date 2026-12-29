@@ -28,6 +28,7 @@ import { ensureChrome, isWsl } from './chrome.ts'
 import { bypassProfile } from './harness.ts'
 import { watchDialogs, type Dialog, type WatchDialogs, type Watcher } from './dialogs.ts'
 import { closeTabs, hasTab, type OldTab } from './tabs.ts'
+import { doctor, system as doctorSystem } from './doctor.ts'
 import { t } from './lang.ts'
 import { MARK_ID, markTab, unmarkTab } from './tab-mark.ts'
 
@@ -382,6 +383,19 @@ export function createExtension(
   )
   cmd('bqa-resume', t('Resume the saved run (keeps its limits)', '저장된 실행 재개 (기존 제한 유지)'), async (_, ctx) =>
     start(ctx, true),
+  )
+  cmd(
+    'bqa-doctor',
+    t(
+      'Check that the test Chrome and the harness work on this computer',
+      '이 컴퓨터에서 테스트용 Chrome 과 하네스가 되는지 확인',
+    ),
+    async (_, ctx) => {
+      if (lock) throw Error(t('QA is already running', '현재 QA 실행 중'))
+      ctx.ui.notify(t('Checking the test environment...', '테스트 환경 확인 중...'), 'info')
+      const r = await doctor(doctorSystem(harnessPath()))
+      ctx.ui.notify(r.text, r.ok ? 'info' : 'error')
+    },
   )
   cmd('bqa-status', t('Show the status and test plan', '상태 및 테스트 계획 확인'), (_, ctx) => {
     if (!lock) state = store.load()
