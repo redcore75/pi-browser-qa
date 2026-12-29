@@ -57,3 +57,17 @@ test('it reports failure so that the tabs are tried again later', async () => {
     false,
   )
 })
+test('finding Chrome slowly does not leave a connection open', async () => {
+  const f = fake(null)
+  let opened = 0
+  const slow = async () => {
+    await new Promise((r) => setTimeout(r, 40))
+    opened++
+    return f.socket
+  }
+  await closeTabs([{ id: 'old', url }], slow, 10)
+  await new Promise((r) => setTimeout(r, 60))
+  assert.equal(opened, 1)
+  assert.equal(f.closed(), 1)
+  assert.equal(await closeTabs([{ id: 'old', url }], async () => null), false)
+})

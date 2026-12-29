@@ -34,10 +34,10 @@ Run on macOS with Node 25.2.1. Problem: each run left the harness's blank tab ne
 
 | Command | Result |
 |---|---|
-| `npm run check` | Passed. Formatting, types, 78 unit tests, document links |
+| `npm run check` | Passed. Formatting, types, 79 unit tests, document links |
 | `npm run test:rpc` | Passed. Real Pi 1.12.0 with a mock model and mock harness. Does not cover using the blank tab or closing tabs |
 
-The four new tests were confirmed to fail before the implementation. Closing tabs was tested only with a fake socket.
+The four new tests were confirmed to fail before the implementation. A review then found that a connection could stay open if finding Chrome took over 3 seconds and Chrome then did not answer; it was fixed, with a test that failed before the fix. Closing tabs was tested only with a fake socket.
 
 ## 3. 2026-12-29 Popups that block the page, and a held port 9222
 
